@@ -53,7 +53,7 @@ export default function RefundPaymentDialog({
               type="number"
               min={0}
               max={refundTarget?.amount || 0}
-              step="0.01"
+              step="any"
               value={refundForm.amount}
               onChange={e => setRefundForm({ ...refundForm, amount: +e.target.value })}
               className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none"
