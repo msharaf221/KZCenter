@@ -32,7 +32,7 @@ export default function TeacherPayFields({ value, onChange, disabled }: Props) {
           <label htmlFor={`${id}-rate`} className="block text-sm font-semibold text-gray-700 mb-1">
             {percentage ? 'نسبة المدرس (%)' : model === 'fixed' ? 'الراتب الشهري' : model === 'per_session' ? 'أجر الحصة' : model === 'per_group' ? 'أجر المجموعة شهرياً' : 'أجر الطالب شهرياً'}
           </label>
-          <input id={`${id}-rate`} type="number" min="0" max={percentage ? 100 : undefined} step="0.01" inputMode="decimal"
+          <input id={`${id}-rate`} type="number" min="0" max={percentage ? 100 : undefined} step="any" inputMode="decimal"
             value={amount !== undefined && Number.isFinite(amount) ? amount : ''} required
             onChange={e => {
               const parsed = e.target.value === '' ? undefined : Number(e.target.value);

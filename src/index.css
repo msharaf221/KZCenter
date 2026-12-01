@@ -273,3 +273,14 @@ input:focus, select:focus, textarea:focus {
   outline: none;
   ring: 2px solid var(--primary);
 }
+
+/* Number fields: no up/down spinner arrows, the value is typed directly */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
