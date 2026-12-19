@@ -49,7 +49,7 @@ function StudentProfileContent({ id }: { id?: string }) {
   const { can, user } = useAuth();
   const canCollect = can('payments', 'create');
   const showMoney = can('payments', 'view'); // الأرقام المالية لمن عنده صلاحية المدفوعات
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
   const query = useCallback(() => loadStudentProfile(id || '', settings?.upcomingDueDays, { role: user?.role, teacherId: user?.teacherId }), [id, settings?.upcomingDueDays, user?.role, user?.teacherId]);
   const { data, loading, error, reload } = usePageResource(query, emptyStudentProfile());
   const { student, allGroups, allCourses, allTeachers, groups, payments, balance, renewalByGroup, enrollmentByGroup, transfers, attendance, examResults } = data;
