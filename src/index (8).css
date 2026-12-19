@@ -1,0 +1,850 @@
+@import "tailwindcss";
+@import "./styles/fonts.css";
+
+/* ==========================================================================
+   KZCenter — «استقبال»
+   Dark green on warm paper. Calm surfaces, generous spacing, clear numbers.
+   Every colour below is a token: the light values live in :root, the dark
+   values in html.dark. Tailwind's palette is remapped onto these tokens so
+   screens that already use utility classes inherit the identity unchanged.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Paper & ink */
+  --kz-paper: #f5f1e7;
+  --kz-surface: #fffcf4;
+  --kz-surface-2: #efe9db;
+  --kz-surface-3: #e6decd;
+  --kz-line: #e2dac6;
+  --kz-line-strong: #cec4aa;
+  --kz-ink: #15211b;
+  --kz-ink-2: #48544b;
+  --kz-ink-3: #77806f;
+  --kz-ink-4: #9aa293;
+
+  /* Brand: deep green */
+  --kz-brand: #1c5a46;
+  --kz-brand-2: #144636;
+  --kz-brand-soft: #e5eee6;
+  --kz-on-brand: #fbf8ef;
+  --kz-focus: rgba(28, 90, 70, 0.16);
+
+  /* Status */
+  --kz-ok: #2b7a4f;
+  --kz-ok-soft: #e3efe4;
+  --kz-warn: #a0751c;
+  --kz-warn-soft: #f7edD6;
+  --kz-bad: #a4402c;
+  --kz-bad-soft: #f7e6e0;
+  --kz-info: #2b5c7c;
+  --kz-info-soft: #e4edf2;
+  --kz-plum: #6b4b6b;
+  --kz-plum-soft: #efe6ef;
+
+  /* Shape */
+  --kz-radius: 20px;
+  --kz-radius-sm: 12px;
+  --kz-shadow: 0 1px 2px rgba(21, 33, 27, 0.05), 0 10px 28px -22px rgba(21, 33, 27, 0.45);
+  --kz-shadow-lg: 0 24px 48px -28px rgba(21, 33, 27, 0.45);
+
+  /* Legacy knob the settings screen writes to */
+  --primary: #1c5a46;
+  --font-size-base: 16px;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --kz-paper: #0d1512;
+  --kz-surface: #131e19;
+  --kz-surface-2: #17261f;
+  --kz-surface-3: #1e3027;
+  --kz-line: #24352c;
+  --kz-line-strong: #33473c;
+  --kz-ink: #eef1e8;
+  --kz-ink-2: #b6c1b6;
+  --kz-ink-3: #8a978c;
+  --kz-ink-4: #6d7a6f;
+
+  --kz-brand: #7cbf9f;
+  --kz-brand-2: #9ad3b5;
+  --kz-brand-soft: #1a3126;
+  --kz-on-brand: #08130e;
+  --kz-focus: rgba(124, 191, 159, 0.22);
+
+  --kz-ok: #7fc79b;
+  --kz-ok-soft: #16291d;
+  --kz-warn: #d9b26a;
+  --kz-warn-soft: #2a2110;
+  --kz-bad: #e29b8a;
+  --kz-bad-soft: #2b1713;
+  --kz-info: #8db6d4;
+  --kz-info-soft: #101f2a;
+  --kz-plum: #bda7c6;
+  --kz-plum-soft: #1c1723;
+
+  --kz-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -24px rgba(0, 0, 0, 0.8);
+  --kz-shadow-lg: 0 26px 52px -30px rgba(0, 0, 0, 0.85);
+}
+
+/* Tailwind palette → KZ tokens. `inline` keeps the utilities pointing at the
+   live CSS variables, so flipping html.dark re-themes everything at runtime. */
+@theme inline {
+  --font-sans: 'IBM Plex Sans Arabic', 'Cairo', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Sans Arabic', ui-monospace, monospace;
+
+  --color-white: var(--kz-surface);
+  --color-black: #0b120f;
+
+  --color-gray-50: var(--kz-paper);
+  --color-gray-100: var(--kz-surface-2);
+  --color-gray-200: var(--kz-line);
+  --color-gray-300: var(--kz-line-strong);
+  --color-gray-400: var(--kz-ink-4);
+  --color-gray-500: var(--kz-ink-3);
+  --color-gray-600: var(--kz-ink-2);
+  --color-gray-700: var(--kz-ink-2);
+  --color-gray-800: var(--kz-ink);
+  --color-gray-900: var(--kz-ink);
+  --color-gray-950: var(--kz-ink);
+
+  --color-slate-50: var(--kz-paper);
+  --color-slate-100: var(--kz-surface-2);
+  --color-slate-200: var(--kz-line);
+  --color-slate-300: var(--kz-line-strong);
+  --color-slate-400: var(--kz-ink-4);
+  --color-slate-500: var(--kz-ink-3);
+  --color-slate-600: var(--kz-ink-2);
+  --color-slate-700: var(--kz-ink-2);
+  --color-slate-800: var(--kz-ink);
+  --color-slate-900: var(--kz-ink);
+
+  --color-zinc-50: var(--kz-paper);
+  --color-zinc-100: var(--kz-surface-2);
+  --color-zinc-200: var(--kz-line);
+  --color-zinc-300: var(--kz-line-strong);
+  --color-zinc-400: var(--kz-ink-4);
+  --color-zinc-500: var(--kz-ink-3);
+  --color-zinc-600: var(--kz-ink-2);
+  --color-zinc-700: var(--kz-ink-2);
+  --color-zinc-800: var(--kz-ink);
+  --color-zinc-900: var(--kz-ink);
+
+  --color-indigo-50: var(--kz-brand-soft);
+  --color-indigo-100: var(--kz-brand-soft);
+  --color-indigo-200: var(--kz-line);
+  --color-indigo-300: var(--kz-brand);
+  --color-indigo-400: var(--kz-brand);
+  --color-indigo-500: var(--kz-brand);
+  --color-indigo-600: var(--kz-brand);
+  --color-indigo-700: var(--kz-brand-2);
+  --color-indigo-800: var(--kz-brand-2);
+  --color-indigo-900: var(--kz-brand-2);
+  --color-indigo-950: var(--kz-brand-2);
+
+  --color-blue-50: var(--kz-info-soft);
+  --color-blue-100: var(--kz-info-soft);
+  --color-blue-200: var(--kz-info-soft);
+  --color-blue-500: var(--kz-info);
+  --color-blue-600: var(--kz-info);
+  --color-blue-700: var(--kz-info);
+  --color-blue-800: var(--kz-info);
+
+  --color-sky-50: var(--kz-info-soft);
+  --color-sky-500: var(--kz-info);
+  --color-sky-600: var(--kz-info);
+
+  --color-green-50: var(--kz-ok-soft);
+  --color-green-100: var(--kz-ok-soft);
+  --color-green-200: var(--kz-ok-soft);
+  --color-green-300: var(--kz-ok);
+  --color-green-500: var(--kz-ok);
+  --color-green-600: var(--kz-ok);
+  --color-green-700: var(--kz-ok);
+  --color-green-800: var(--kz-ok);
+
+  --color-emerald-50: var(--kz-ok-soft);
+  --color-emerald-100: var(--kz-ok-soft);
+  --color-emerald-500: var(--kz-ok);
+  --color-emerald-600: var(--kz-ok);
+  --color-emerald-700: var(--kz-ok);
+
+  --color-lime-50: var(--kz-ok-soft);
+  --color-lime-500: var(--kz-ok);
+  --color-lime-600: var(--kz-ok);
+
+  --color-teal-50: var(--kz-ok-soft);
+  --color-teal-500: var(--kz-ok);
+  --color-teal-600: var(--kz-ok);
+
+  --color-red-50: var(--kz-bad-soft);
+  --color-red-100: var(--kz-bad-soft);
+  --color-red-200: var(--kz-bad-soft);
+  --color-red-300: var(--kz-bad);
+  --color-red-400: var(--kz-bad);
+  --color-red-500: var(--kz-bad);
+  --color-red-600: var(--kz-bad);
+  --color-red-700: var(--kz-bad);
+  --color-red-800: var(--kz-bad);
+
+  --color-rose-50: var(--kz-bad-soft);
+  --color-rose-500: var(--kz-bad);
+  --color-rose-600: var(--kz-bad);
+
+  --color-yellow-50: var(--kz-warn-soft);
+  --color-yellow-100: var(--kz-warn-soft);
+  --color-yellow-200: var(--kz-warn-soft);
+  --color-yellow-300: var(--kz-warn);
+  --color-yellow-400: var(--kz-warn);
+  --color-yellow-500: var(--kz-warn);
+  --color-yellow-600: var(--kz-warn);
+  --color-yellow-700: var(--kz-warn);
+  --color-yellow-800: var(--kz-warn);
+
+  --color-amber-50: var(--kz-warn-soft);
+  --color-amber-100: var(--kz-warn-soft);
+  --color-amber-200: var(--kz-warn-soft);
+  --color-amber-300: var(--kz-warn);
+  --color-amber-500: var(--kz-warn);
+  --color-amber-600: var(--kz-warn);
+  --color-amber-700: var(--kz-warn);
+
+  --color-orange-50: var(--kz-warn-soft);
+  --color-orange-100: var(--kz-warn-soft);
+  --color-orange-500: var(--kz-warn);
+  --color-orange-600: var(--kz-warn);
+
+  --color-purple-50: var(--kz-plum-soft);
+  --color-purple-100: var(--kz-plum-soft);
+  --color-purple-200: var(--kz-plum-soft);
+  --color-purple-500: var(--kz-plum);
+  --color-purple-600: var(--kz-plum);
+  --color-purple-700: var(--kz-plum);
+
+  --color-violet-50: var(--kz-plum-soft);
+  --color-violet-500: var(--kz-plum);
+  --color-violet-600: var(--kz-plum);
+
+  --color-fuchsia-50: var(--kz-plum-soft);
+  --color-fuchsia-500: var(--kz-plum);
+
+  --color-pink-50: var(--kz-plum-soft);
+  --color-pink-500: var(--kz-plum);
+  --color-pink-600: var(--kz-plum);
+
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-3xl: 24px;
+}
+
+/* ============================== Base ============================== */
+
+* {
+  border-color: var(--kz-line);
+}
+
+html {
+  font-size: var(--font-size-base);
+  -webkit-text-size-adjust: 100%;
+}
+
+html.font-sm {
+  font-size: 14px;
+}
+
+html.font-md {
+  font-size: 16px;
+}
+
+html.font-lg {
+  font-size: 18px;
+}
+
+body {
+  direction: rtl;
+  text-align: right;
+  background-color: var(--kz-paper);
+  color: var(--kz-ink);
+  font-family: var(--font-sans);
+  font-weight: 400;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "kern" 1;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--kz-ink);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--kz-brand) 22%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--kz-brand);
+  outline-offset: 2px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--kz-brand);
+  box-shadow: 0 0 0 3px var(--kz-focus);
+}
+
+/* Number fields: no up/down spinner arrows, the value is typed directly */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--kz-line-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--kz-ink-4);
+}
+
+/* Print */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .print-full {
+    width: 100% !important;
+    margin: 0 !important;
+  }
+
+  body {
+    background: #fff;
+  }
+}
+
+/* Motion */
+.sidebar-transition {
+  transition: width 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-in {
+  animation: fadeIn 0.18s ease;
+}
+
+@keyframes kzRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kz-rise {
+    animation: kzRise 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+/* ============================ Components ============================ */
+
+.kz-card {
+  background: var(--kz-surface);
+  border: 1px solid var(--kz-line);
+  border-radius: var(--kz-radius);
+  box-shadow: var(--kz-shadow);
+}
+
+.kz-card-flat {
+  background: var(--kz-surface);
+  border: 1px solid var(--kz-line);
+  border-radius: var(--kz-radius);
+}
+
+.kz-panel {
+  background: var(--kz-surface-2);
+  border: 1px solid var(--kz-line);
+  border-radius: var(--kz-radius-sm);
+}
+
+.kz-divide > * + * {
+  border-top: 1px solid var(--kz-line);
+}
+
+.kz-eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--kz-ink-3);
+}
+
+.kz-section-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--kz-ink);
+}
+
+.kz-muted {
+  color: var(--kz-ink-3);
+}
+
+.kz-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: 0;
+}
+
+.kz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  color: var(--kz-ink-2);
+  background: var(--kz-surface-2);
+}
+
+.kz-chip[data-tone="ok"] {
+  color: var(--kz-ok);
+  background: var(--kz-ok-soft);
+}
+
+.kz-chip[data-tone="warn"] {
+  color: var(--kz-warn);
+  background: var(--kz-warn-soft);
+}
+
+.kz-chip[data-tone="bad"] {
+  color: var(--kz-bad);
+  background: var(--kz-bad-soft);
+}
+
+.kz-chip[data-tone="info"] {
+  color: var(--kz-info);
+  background: var(--kz-info-soft);
+}
+
+.kz-chip[data-tone="brand"] {
+  color: var(--kz-brand);
+  background: var(--kz-brand-soft);
+}
+
+.kz-chip[data-tone="muted"] {
+  color: var(--kz-ink-3);
+  background: var(--kz-surface-2);
+}
+
+.kz-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex: none;
+}
+
+.kz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding: 0 1rem;
+  border-radius: var(--kz-radius-sm);
+  border: 1px solid var(--kz-line);
+  background: var(--kz-surface);
+  color: var(--kz-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease;
+  white-space: nowrap;
+}
+
+.kz-btn:hover {
+  background: var(--kz-surface-2);
+}
+
+.kz-btn:active {
+  transform: translateY(1px);
+}
+
+.kz-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kz-btn--primary {
+  background: var(--kz-brand);
+  border-color: var(--kz-brand);
+  color: var(--kz-on-brand);
+}
+
+.kz-btn--primary:hover {
+  background: var(--kz-brand-2);
+  border-color: var(--kz-brand-2);
+}
+
+.kz-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--kz-ink-2);
+}
+
+.kz-btn--ghost:hover {
+  background: var(--kz-surface-2);
+  color: var(--kz-ink);
+}
+
+.kz-btn--danger {
+  background: var(--kz-bad-soft);
+  border-color: transparent;
+  color: var(--kz-bad);
+}
+
+.kz-btn--danger:hover {
+  background: color-mix(in srgb, var(--kz-bad) 18%, var(--kz-bad-soft));
+}
+
+.kz-btn--sm {
+  height: 2rem;
+  padding: 0 0.7rem;
+  font-size: 0.8125rem;
+  border-radius: 10px;
+}
+
+.kz-field {
+  width: 100%;
+  height: 2.5rem;
+  padding: 0 0.875rem;
+  border-radius: var(--kz-radius-sm);
+  border: 1px solid var(--kz-line);
+  background: var(--kz-surface);
+  color: var(--kz-ink);
+  font-size: 0.9375rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kz-field::placeholder {
+  color: var(--kz-ink-4);
+}
+
+.kz-field:disabled {
+  background: var(--kz-surface-2);
+  color: var(--kz-ink-3);
+}
+
+textarea.kz-field {
+  height: auto;
+  padding: 0.6rem 0.875rem;
+  line-height: 1.6;
+}
+
+.kz-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--kz-ink-2);
+  margin-bottom: 0.375rem;
+}
+
+.kz-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.kz-table thead th {
+  text-align: right;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--kz-ink-3);
+  background: var(--kz-surface-2);
+  padding: 0.7rem 1rem;
+  white-space: nowrap;
+}
+
+.kz-table thead th:first-child {
+  border-start-start-radius: var(--kz-radius-sm);
+}
+
+.kz-table thead th:last-child {
+  border-start-end-radius: var(--kz-radius-sm);
+}
+
+.kz-table tbody td {
+  padding: 0.85rem 1rem;
+  font-size: 0.875rem;
+  color: var(--kz-ink-2);
+  border-bottom: 1px solid var(--kz-line);
+  vertical-align: middle;
+}
+
+.kz-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.kz-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--kz-surface-2) 60%, transparent);
+}
+
+.kz-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: var(--kz-ink-3);
+  font-size: 0.875rem;
+}
+
+.kz-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 6px;
+  border: 1px solid var(--kz-line-strong);
+  background: var(--kz-surface-2);
+  color: var(--kz-ink-3);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  direction: ltr;
+}
+
+.kz-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--kz-radius-sm);
+  background: var(--kz-surface);
+  border: 1px solid var(--kz-line);
+}
+
+.kz-metric-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--kz-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.kz-metric-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--kz-ink-3);
+}
+
+/* Reception: the one box that answers the queue */
+.kz-search-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 3.5rem;
+  padding: 0 1rem;
+  border-radius: 16px;
+  background: var(--kz-surface);
+  border: 1px solid var(--kz-line-strong);
+  box-shadow: var(--kz-shadow);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kz-search-shell:focus-within {
+  border-color: var(--kz-brand);
+  box-shadow: 0 0 0 4px var(--kz-focus), var(--kz-shadow);
+}
+
+.kz-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--kz-ink);
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+
+.kz-search-input::placeholder {
+  color: var(--kz-ink-4);
+  font-weight: 400;
+}
+
+.kz-search-input:focus {
+  box-shadow: none;
+}
+
+.kz-search-results {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 40;
+  max-height: 24rem;
+  overflow-y: auto;
+  background: var(--kz-surface);
+  border: 1px solid var(--kz-line);
+  border-radius: 16px;
+  box-shadow: var(--kz-shadow-lg);
+  padding: 0.35rem;
+}
+
+.kz-search-result {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  text-align: right;
+  transition: background-color 0.12s ease;
+}
+
+.kz-search-result:hover,
+.kz-search-result[data-active="true"] {
+  background: var(--kz-surface-2);
+}
+
+/* Day board timeline */
+.kz-timeline {
+  position: relative;
+}
+
+.kz-timeline-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 1rem;
+  padding: 0.85rem 0;
+}
+
+.kz-timeline-time {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--kz-ink-2);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  text-align: right;
+  padding-top: 0.15rem;
+}
+
+.kz-timeline-body {
+  position: relative;
+  padding-inline-start: 1.25rem;
+  border-inline-start: 1px solid var(--kz-line);
+  padding-bottom: 0.85rem;
+}
+
+.kz-timeline-body::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -4.5px;
+  top: 0.45rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--kz-line-strong);
+}
+
+.kz-timeline-row[data-state="done"] .kz-timeline-body::before {
+  background: var(--kz-ok);
+}
+
+.kz-timeline-row[data-state="live"] .kz-timeline-body::before {
+  background: var(--kz-brand);
+  box-shadow: 0 0 0 4px var(--kz-focus);
+}
+
+.kz-timeline-row[data-state="missed"] .kz-timeline-body::before {
+  background: var(--kz-warn);
+}
+
+/* ============================ Phone shell ============================
+   Under 768px the sidebar leaves the flow entirely: it slides in over the
+   page instead of stealing 64px from a 390px screen. */
+@media (max-width: 767px) {
+  .kz-shell-aside {
+    transform: translateX(100%);
+    width: 16rem;
+    box-shadow: var(--kz-shadow-lg);
+  }
+
+  .kz-shell-aside[data-open="true"] {
+    transform: translateX(0);
+  }
+
+  .kz-shell-main {
+    margin-right: 0 !important;
+  }
+
+  .kz-shell-header {
+    right: 0 !important;
+  }
+
+  .kz-search-input {
+    font-size: 1rem;
+  }
+}
