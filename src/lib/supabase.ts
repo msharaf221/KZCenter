@@ -7,16 +7,17 @@ export {
   supabase
 } from '../data/cloud/client';
 export {
-  clearCloudCredentials,
+  clearCloudAccount,
   clearSupabaseConfig,
-  getCloudCredentials,
+  getCloudAccount,
   getStoredSupabaseConfig,
-  saveCloudCredentials,
+  purgeLegacyStoredPassword,
+  saveCloudAccount,
   saveSupabaseConfig
 } from '../data/cloud/config';
 export { SQL_SCHEMA } from '../data/cloud/schema';
 export type { Database } from '../data/cloud/schema';
 export { testSupabaseConnection, testSupabaseConnectionDetailed } from '../services/cloud/connection';
 export type { ConnectionTestResult } from '../services/cloud/connection';
-export { cloudSignOut, ensureCloudSession } from '../services/cloud/session';
+export { cloudSignOut, ensureCloudSession, signInToCloud } from '../services/cloud/session';
 export type { CloudSessionResult } from '../services/cloud/session';

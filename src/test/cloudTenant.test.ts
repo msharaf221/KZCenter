@@ -16,9 +16,10 @@ import {
   CLOUD_TABLES,
 } from '../lib/storage';
 import {
-  saveCloudCredentials,
-  getCloudCredentials,
-  clearCloudCredentials,
+  saveCloudAccount,
+  getCloudAccount,
+  clearCloudAccount,
+  purgeLegacyStoredPassword,
 } from '../lib/supabase';
 
 beforeEach(() => {
@@ -59,26 +60,30 @@ describe('push transform — لا تُرسَل tenant_id من العميل', () 
   });
 });
 
-describe('cloud credentials storage', () => {
-  it('يحفظ ويسترجع بريد وكلمة مرور الحساب', () => {
-    saveCloudCredentials('  center@example.com ', 'pw123456');
-    const creds = getCloudCredentials();
-    expect(creds.email).toBe('center@example.com');
-    expect(creds.password).toBe('pw123456');
+describe('cloud account storage', () => {
+  it('يحفظ بريد حساب المركز بس', () => {
+    saveCloudAccount('  center@example.com ');
+    expect(getCloudAccount().email).toBe('center@example.com');
   });
 
-  it('يعيد قيماً فارغة قبل الحفظ', () => {
-    const creds = getCloudCredentials();
-    expect(creds.email).toBe('');
-    expect(creds.password).toBe('');
+  it('ما بيخزّنش كلمة المرور في المتصفح', () => {
+    saveCloudAccount('center@example.com');
+    const stored = Object.keys(localStorage).map(key => localStorage.getItem(key) || '');
+    expect(stored.some(value => value.includes('pw123456'))).toBe(false);
+    expect(localStorage.getItem('educenter_supabase_password')).toBeNull();
   });
 
-  it('يمسح الاعتماد عند الطلب', () => {
-    saveCloudCredentials('a@b.com', 'pw');
-    clearCloudCredentials();
-    const creds = getCloudCredentials();
-    expect(creds.email).toBe('');
-    expect(creds.password).toBe('');
+  it('بيمسح كلمة المرور القديمة من تنصيبة قديمة', () => {
+    localStorage.setItem('educenter_supabase_password', 'legacy-secret');
+    expect(purgeLegacyStoredPassword()).toBe(true);
+    expect(localStorage.getItem('educenter_supabase_password')).toBeNull();
+    expect(purgeLegacyStoredPassword()).toBe(false);
+  });
+
+  it('يمسح الحساب عند الطلب', () => {
+    saveCloudAccount('a@b.com');
+    clearCloudAccount();
+    expect(getCloudAccount().email).toBe('');
   });
 });
 

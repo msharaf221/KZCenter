@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../../data/cloud/client';
-import { getCloudCredentials } from '../../data/cloud/config';
+import { getCloudAccount } from '../../data/cloud/config';
 
 // ==================== CLOUD SESSION ====================
 /**
@@ -17,6 +17,24 @@ import { getCloudCredentials } from '../../data/cloud/config';
 export interface CloudSessionResult {
   ok: boolean;
   error?: string;
+}
+
+/** تسجيل دخول صريح بحساب المركز — كلمة المرور بتيجي من المستخدم وقتها ومش بتتخزن */
+export async function signInToCloud(email: string, password: string): Promise<CloudSessionResult> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Supabase غير مهيأ — أضف الـ URL والـ anon key من الإعدادات.' };
+  const cleanEmail = (email || '').trim();
+  if (!cleanEmail || !password) return { ok: false, error: 'أدخل بريد وكلمة مرور حساب المركز السحابي.' };
+  try {
+    const { data, error } = await client.auth.signInWithPassword({ email: cleanEmail, password });
+    if (error || !data?.session) {
+      return { ok: false, error: error?.message ? `فشل تسجيل الدخول للسحابة: ${error.message}` : 'فشل تسجيل الدخول للسحابة.' };
+    }
+    sessions.delete(client);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: `تعذّر الاتصال بـ Supabase: ${String(e)}` };
+  }
 }
 
 const sessions = new WeakMap<SupabaseClient, Promise<CloudSessionResult>>();
@@ -45,28 +63,19 @@ export async function ensureSessionForClient(
         return { ok: true };
       }
 
-      // تسجيل دخول بحساب المركز
-      const { email, password } = getCloudCredentials();
-      if (!email || !password) {
-        return {
-          ok: false,
-          error:
-            'ضع بريد وكلمة مرور حساب المركز السحابي في الإعدادات → التخزين السحابي. ' +
-            'الأنظمة الحديثة تعزل بيانات كل مركز بحساب مستقل (Supabase Auth).',
-        };
-      }
+      // مفيش جلسة مخزّنة → نحاول نجدد بالـ refresh token قبل أي حاجة
+      const { data: refreshed } = await client.auth.refreshSession();
+      if (refreshed?.session?.user?.id) return { ok: true };
 
-      const { data: signed, error } = await client.auth.signInWithPassword({ email, password });
-      if (error || !signed?.session) {
-        return {
-          ok: false,
-          error:
-            'فشل تسجيل الدخول للسحابة. تأكد من بريد/كلمة مرور حساب المركز، وتفعيل ' +
-            'Email في Supabase Auth، وتشغيل أحدث supabase_schema.sql. ' +
-            (error?.message ? `(${error.message})` : ''),
-        };
-      }
-      return { ok: true };
+      // كلمة المرور مش بتتخزن على الجهاز، فمفيش تسجيل دخول تلقائي:
+      // المستخدم بيدخلها مرة من الإعدادات وSupabase بيحفظ الجلسة ويجددها بنفسه.
+      const { email } = getCloudAccount();
+      return {
+        ok: false,
+        error: email
+          ? 'انتهت جلسة السحابة. افتح الإعدادات → التخزين السحابي واضغط «تسجيل الدخول» ببريد وكلمة مرور حساب المركز مرة تانية (كلمة المرور مش محفوظة على الجهاز).'
+          : 'سجّل الدخول بحساب المركز السحابي من الإعدادات → التخزين السحابي (بريد + كلمة مرور مرة واحدة).',
+      };
     } catch (e) {
       return { ok: false, error: `تعذّر الاتصال بـ Supabase: ${String(e)}` };
     } finally {
