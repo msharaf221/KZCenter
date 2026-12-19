@@ -6,7 +6,7 @@ export function passwordMatches(value: string, hash: string): boolean {
   return bcrypt.compareSync(value, hash);
 }
 export function mustChangeLocalPassword(user: User): boolean {
-  return !!user.mustChangePassword || passwordMatches('admin123', user.passwordHash);
+  return !!user.mustChangePassword;
 }
 export function hashNewPassword(password: string): string {
   const strength = checkPasswordStrength(password);

@@ -314,10 +314,9 @@ CREATE INDEX IF NOT EXISTS idx_installments_student_group ON installments(studen
 -- البيانات الافتراضية
 -- =====================================================
 
--- Insert default admin user (password: admin123)
-INSERT INTO users (username, password_hash, role)
-VALUES ('admin', '$2b$10$sMcbvzFF0tmnv9jvuMamh.3TjvNKC1PuuGRgursHOpbjSf20T5WFC', 'admin')
-ON CONFLICT (username) DO NOTHING;
+-- مستخدمو النظام محليون في IndexedDB (bcrypt) ومش بيتزامنوا، فمفيش مستخدم
+-- افتراضي بكلمة مرور معروفة هنا. أول تشغيل بينشئ `admin` بكلمة مرور عشوائية
+-- بتتعرض مرة واحدة على شاشة الدخول (src/services/bootstrap.ts).
 
 -- Insert default settings
 INSERT INTO settings (id) VALUES ('main') ON CONFLICT (id) DO NOTHING;
@@ -327,18 +326,17 @@ INSERT INTO settings (id) VALUES ('main') ON CONFLICT (id) DO NOTHING;
 -- =====================================================
 -- ⚠️ مهم جداً — اقرأ قبل التشغيل:
 --
--- 1) مفيش أي وصول لدور `anon`. النسخة القديمة من الملف ده كانت بتسمح لـ anon
---    يقرا ويعدّل ويمسح كل الجداول — بما فيها:
---       - `users`   → فيها bcrypt password hashes لكل مستخدمي النظام
---       - `backups` → فيها `data_snapshot` = نسخة كاملة من قاعدة البيانات
---    والـ anon key نفسه مبني في كود العميل، يعني أي حد كان يقدر يسحب كل بيانات
---    المركز (وأسماء الأطفال) من غير أي صلاحية. ده اتقفل هنا.
+-- 1) الملف ده بيعزل كل مركز بحساب Supabase Auth بتاعه: كل صف عليه `tenant_id`
+--    والـ trigger بيجبره = `auth.uid()`، والسياسة بتسمح للمستخدم يقرا/يكتب
+--    صفوفه هو بس. دور `anon` (والـ anon key المبني في كود العميل) مالوش أي
+--    وصول: مفيش سياسة لدور anon، فكل قراءة/كتابة بترجع فاضية أو مرفوضة.
 --
--- 2) التطبيق دلوقتي بيعمل **Supabase Anonymous Sign-In** قبل أي مزامنة
---    (`ensureCloudSession()` في `src/lib/supabase.ts`) عشان الدور يبقى
---    `authenticated`. لازم تفعّله من:
---       Supabase Dashboard → Authentication → Sign In / Up → Anonymous Sign-Ins → ON
---    لو مقفول، المزامنة هتفشل برسالة واضحة (مش بصمت زي قبل كده).
+-- 2) **مفيش Anonymous Sign-In**. التطبيق بيعمل تسجيل دخول بحساب المركز نفسه
+--    (بريد + كلمة مرور) — `ensureCloudSession()` في `src/services/cloud/session.ts`.
+--    اعمل المستخدم مرة واحدة من:
+--       Supabase Dashboard → Authentication → Users → Add user
+--    وأدخل بريده وكلمة مروره في الإعدادات → التخزين السحابي.
+--    متفعّلش Anonymous Sign-Ins؛ الملف ده مش محتاجها ومش بيسمح بها.
 --
 -- 3) جدول `users` **مقفول بالكامل** (RLS شغال ومن غير أي سياسة = رفض الكل).
 --    مستخدمو النظام وكلمات مرورهم محليين في IndexedDB ومالهمش داعي في السحابة.
@@ -346,8 +344,8 @@ INSERT INTO settings (id) VALUES ('main') ON CONFLICT (id) DO NOTHING;
 -- 4) السياسات هنا idempotent: تعمل DROP POLICY IF EXISTS قبل CREATE، فتنفع
 --    تشغّل الملف أكتر من مرة من غير أخطاء.
 --
--- 5) لو هتنقل المصادقة لـ Supabase Auth (مستحسن لأي deployment عام):
---    شوف القسم الأخير «المرحلة التالية: عزل لكل مستخدم» في آخر الملف.
+-- 5) لحد ما قسم «عزل المستأجرين» تحت يتنفّذ، الجداول بتفضل RLS مفعّل **بدون
+--    سياسات** = رفض الكل. مفيش لحظة في الملف الجداول فيها مفتوحة.
 -- =====================================================
 
 ALTER TABLE students ENABLE ROW LEVEL SECURITY;
@@ -385,96 +383,8 @@ DROP POLICY IF EXISTS "app_all_enrollments" ON enrollments;
 DROP POLICY IF EXISTS "app_all_installments" ON installments;
 DROP POLICY IF EXISTS "app_all_backups" ON backups;
 
--- سياسات authenticated-only (للمزامنة من التطبيق بعد anonymous sign-in)
-DROP POLICY IF EXISTS "app_sync_students" ON students;
-CREATE POLICY "app_sync_students" ON students FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_teachers" ON teachers;
-CREATE POLICY "app_sync_teachers" ON teachers FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_courses" ON courses;
-CREATE POLICY "app_sync_courses" ON courses FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_groups" ON groups;
-CREATE POLICY "app_sync_groups" ON groups FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_payments" ON payments;
-CREATE POLICY "app_sync_payments" ON payments FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_attendance" ON attendance;
-CREATE POLICY "app_sync_attendance" ON attendance FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_settings" ON settings;
-CREATE POLICY "app_sync_settings" ON settings FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_expenses" ON expenses;
-CREATE POLICY "app_sync_expenses" ON expenses FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_exams" ON exams;
-CREATE POLICY "app_sync_exams" ON exams FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_grades" ON grades;
-CREATE POLICY "app_sync_grades" ON grades FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_inventory" ON inventory;
-CREATE POLICY "app_sync_inventory" ON inventory FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_inventory_transactions" ON inventory_transactions;
-CREATE POLICY "app_sync_inventory_transactions" ON inventory_transactions FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_enrollments" ON enrollments;
-CREATE POLICY "app_sync_enrollments" ON enrollments FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_installments" ON installments;
-CREATE POLICY "app_sync_installments" ON installments FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "app_sync_backups" ON backups;
-CREATE POLICY "app_sync_backups" ON backups FOR ALL
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
+-- مفيش سياسات مفتوحة هنا خالص: الجداول بتفضل RLS مفعّل بدون سياسات (رفض الكل)
+-- لحد ما قسم «عزل المستأجرين» تحت يضيف `tenant_iso_*` (tenant_id = auth.uid()).
 
 
 -- جدول `users`: مقفول بالكامل (مفيش سياسة = RLS بيرفض كل حاجة).
@@ -838,7 +748,7 @@ END $$;
 
 -- صلاحيات الدور (Supabase يمنحها تلقائياً للجداول القديمة؛ نضيفها للجديدة)
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
-GRANT USAGE ON SCHEMA public TO authenticated, anon;
+GRANT USAGE ON SCHEMA public TO authenticated;
 
 -- =====================================================
 -- 2026-09-24: إعداد نسب المدرسين وكشوف المرتبات وسندات صرفها
