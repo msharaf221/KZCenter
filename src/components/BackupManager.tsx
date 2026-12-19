@@ -15,7 +15,7 @@ export default function BackupManager() {
         handleRestoreFromFile={manager.handleRestoreFromFile} handleRestoreFromLocal={manager.handleRestoreFromLocal} />
       <BackupPreferencesForm preferences={manager.preferences} setPreferences={manager.setPreferences}
         schedulerActive={manager.schedulerActive} handleToggleScheduler={manager.handleToggleScheduler}
-        handleSaveConfig={manager.handleSaveConfig} primaryColor={settings?.primaryColor || '#6366f1'} />
+        handleSaveConfig={manager.handleSaveConfig} primaryColor={settings?.primaryColor || '#1C5A46'} />
       <BackupHistoryList history={manager.history} onClear={manager.handleClearHistory} />
       {manager.confirmDialog}
     </div>
