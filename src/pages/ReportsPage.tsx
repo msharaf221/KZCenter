@@ -23,12 +23,12 @@ import { notify } from '../lib/notifications';
 import { downloadCSV, formatCurrency, formatDate, toCSV } from '../lib/utils';
 import { loadReportData } from '../services/queries/reports';
 
-const GENDER_COLORS = ['#6366f1', '#ec4899'];
-const PIE_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f97316', '#22c55e', '#06b6d4'];
+const GENDER_COLORS = ['#1C5A46', '#B07A5A'];
+const PIE_COLORS = ['#1C5A46', '#2B5C7C', '#A0751C', '#A4402C', '#6B4B6B', '#5E9478'];
 
 export default function ReportsPage() {
   const { settings } = useApp();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   // فترة التقرير — كان ثابت على «آخر 6 أشهر» من غير اختيار
   const [from, setFrom] = useState(dayjs().subtract(6, 'month').startOf('month').format('YYYY-MM-DD'));
