@@ -29,8 +29,8 @@ function open(path: string) {
 const roles: UserRole[] = ['admin', 'accountant', 'secretary', 'supervisor', 'teacher'];
 
 describe('route registry', () => {
-  it('keeps all twenty URLs unique and makes only login public', () => {
-    expect(APP_ROUTES).toHaveLength(20);
+  it('keeps all twenty-one URLs unique and makes only login public', () => {
+    expect(APP_ROUTES).toHaveLength(21);
     expect(new Set(APP_ROUTES.map(r => r.path)).size).toBe(APP_ROUTES.length);
     expect(APP_ROUTES.filter(r => r.public).map(r => r.path)).toEqual(['/login']);
     for (const route of APP_ROUTES) {
@@ -48,6 +48,7 @@ describe('route registry', () => {
       '/inventory',
       '/groups',
       '/payments',
+      '/cashbox',
       '/debtors',
       '/payroll',
       '/expenses',
