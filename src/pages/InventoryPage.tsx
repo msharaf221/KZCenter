@@ -104,7 +104,7 @@ export default function InventoryPage() {
             />
           </div>
           {canWrite && (
-            <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 text-white rounded-xl text-sm font-semibold hover:bg-opacity-90 w-full sm:w-auto" style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}>
+            <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2.5 text-white rounded-xl text-sm font-semibold hover:bg-opacity-90 w-full sm:w-auto" style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}>
               <Plus size={20} /> إضافة للمخزن
             </button>
           )}
@@ -212,7 +212,7 @@ export default function InventoryPage() {
                 className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:outline-none" />
             </div>
           </div>
-          <button onClick={handleSave} disabled={task.pending} className="w-full py-2.5 text-white rounded-xl font-semibold" style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}>
+          <button onClick={handleSave} disabled={task.pending} className="w-full py-2.5 text-white rounded-xl font-semibold" style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}>
             حفظ
           </button>
         </div>
