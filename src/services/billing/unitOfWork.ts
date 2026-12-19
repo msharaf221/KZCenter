@@ -59,7 +59,7 @@ export function withBillingTransaction<T>(work: (unit: BillingUnit) => Promise<T
         const settings = { ...DEFAULT_SETTINGS_VALUES, ...(await unit.get('settings', 'main') || peekSettings()) };
         return billingPolicy(settings);
       },
-      receipt: (date, prefix) => allocateReceiptNumber(tx.objectStore('counters'), date, prefix),
+      receipt: (date, prefix) => allocateReceiptNumber(tx.objectStore('counters'), tx.objectStore('payments'), date, prefix),
       ledger: id => readStudentLedger(unit, id),
       async balance(id) {
         const student = await unit.get('students', id);

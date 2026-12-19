@@ -3,7 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { getDB } from '../data/database';
 import { dbPut } from '../data/records';
 import { readAll, readSnapshot } from '../data/readers';
-import { backfillReceiptNumbers, nextReceiptNo, peekReceiptNo, setReceiptCounter } from '../services/receiptService';
+import { backfillReceiptNumbers, nextReceiptNo, peekReceiptNo, previewDuplicateReceipts, repairDuplicateReceipts, setReceiptCounter } from '../services/receiptService';
 import { recordInstallmentPayment } from '../services/paymentService';
 import { planReceiptBackfill } from '../domain/maintenance/receiptNumbers';
 import { setSettingsCache } from '../lib/settings';
@@ -82,5 +82,42 @@ describe('corrupt or exhausted counters fail closed', () => {
     const before = await snapshot();
     await expect(setReceiptCounter(date, Infinity)).rejects.toThrow();
     expect(await snapshot()).toEqual(before);
+  });
+});
+
+describe('unique receipt numbers across devices', () => {
+  it('continues above numbers already present, even when the local counter is behind', async () => {
+    await dbPut('payments', payment('cloud-1', { receiptNo: '2026-0007' }));
+    await dbPut('payments', payment('cloud-2', { receiptNo: '2026-0008' }));
+    await setReceiptCounter(date, 2);
+    expect(await nextReceiptNo(date)).toBe('2026-0009');
+    expect(await nextReceiptNo(date)).toBe('2026-0010');
+  });
+
+  it('finds duplicates and renumbers the newer ones while the oldest keeps its number', async () => {
+    await dbPut('payments', payment('a', { receiptNo: '2026-0003', createdAt: '2026-09-24T09:00:00.000Z' }));
+    await dbPut('payments', payment('b', { receiptNo: '2026-0003', createdAt: '2026-09-24T11:00:00.000Z' }));
+    await dbPut('payments', payment('c', { receiptNo: '2026-0009', createdAt: '2026-09-24T12:00:00.000Z' }));
+
+    const preview = await previewDuplicateReceipts();
+    expect(preview).toEqual([{ receiptNo: '2026-0003', paymentIds: ['a', 'b'] }]);
+
+    const result = await repairDuplicateReceipts();
+    expect(result.renumbered).toBe(1);
+    const rows = await readAll<Payment>('payments');
+    const byId = new Map(rows.map(row => [row.id, row]));
+    expect(byId.get('a')?.receiptNo).toBe('2026-0003');
+    expect(byId.get('b')?.receiptNo).toBe('2026-0010');
+    expect(byId.get('c')?.receiptNo).toBe('2026-0009');
+    // المبالغ ما اتغيرتش
+    expect(rows.every(row => row.amount === 25)).toBe(true);
+    expect(await previewDuplicateReceipts()).toEqual([]);
+  });
+
+  it('keeps the configured prefix series separate', async () => {
+    await dbPut('payments', payment('p1', { receiptNo: 'KZ-2026-0004' }));
+    await setReceiptCounter(date, 1, 'KZ');
+    expect(await nextReceiptNo(date, 'KZ')).toBe('KZ-2026-0005');
+    expect(await nextReceiptNo(date)).toBe('2026-0001');
   });
 });

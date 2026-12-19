@@ -50,3 +50,81 @@ export function planReceiptBackfill(payments: Payment[], counters: Counter[], pr
   }
   return { payments: paymentPatches, counters: [...counterPatches.values()] };
 }
+
+// ==================== كشف وتصحيح أرقام الإيصالات المكررة ====================
+
+export interface ReceiptCollision {
+  receiptNo: string;
+  paymentIds: string[];
+}
+
+/** أرقام الإيصالات اللي اتكررت أكتر من مرة في نفس المركز */
+export function findReceiptCollisions(payments: Payment[]): ReceiptCollision[] {
+  const byNumber = new Map<string, string[]>();
+  for (const row of payments) {
+    const number = (row.receiptNo || '').trim();
+    if (row.deleted || !number) continue;
+    const ids = byNumber.get(number);
+    if (ids) ids.push(row.id);
+    else byNumber.set(number, [row.id]);
+  }
+  return [...byNumber.entries()]
+    .filter(([, ids]) => ids.length > 1)
+    .map(([receiptNo, paymentIds]) => ({ receiptNo, paymentIds: [...paymentIds].sort() }))
+    .sort((a, b) => a.receiptNo.localeCompare(b.receiptNo));
+}
+
+/**
+ * خطة تصحيح: أقدم إيصال في كل مجموعة مكررة بيحتفظ برقمه (ده اللي اتطبع فعلًا)،
+ * والباقي بياخدوا أرقام جديدة فاضية في نفس السنة والبادئة، من غير ما يتغيّر
+ * أي مبلغ أو ربط. الدالة نقية ومفيش أي كتابة فيها.
+ */
+export function planReceiptRenumbering(payments: Payment[], now: string): {
+  payments: Payment[];
+  renumbered: number;
+  collisions: ReceiptCollision[];
+} {
+  const collisions = findReceiptCollisions(payments);
+  if (!collisions.length) return { payments: [], renumbered: 0, collisions };
+
+  const used = new Set<string>();
+  const highest = new Map<string, number>();
+  const keyOf = (prefix: string, year: number) => `${prefix}|${year}`;
+  for (const row of payments) {
+    const number = (row.receiptNo || '').trim();
+    if (!number) continue;
+    used.add(number);
+    const parsed = parseReceiptNo(number);
+    if (!parsed) continue;
+    const key = keyOf(parsed.prefix, parsed.year);
+    highest.set(key, Math.max(highest.get(key) || 0, parsed.seq));
+  }
+
+  const patches: Payment[] = [];
+  for (const collision of collisions) {
+    const rows = collision.paymentIds
+      .map(id => payments.find(row => row.id === id))
+      .filter((row): row is Payment => !!row)
+      .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
+    for (const row of rows.slice(1)) {
+      const parsed = parseReceiptNo(row.receiptNo || '');
+      if (!parsed) continue;
+      const key = keyOf(parsed.prefix, parsed.year);
+      let seq = (highest.get(key) || 0) + 1;
+      let candidate = formatReceiptNo({ prefix: parsed.prefix, year: parsed.year, seq });
+      while (used.has(candidate)) {
+        seq += 1;
+        candidate = formatReceiptNo({ prefix: parsed.prefix, year: parsed.year, seq });
+      }
+      highest.set(key, seq);
+      used.add(candidate);
+      patches.push({
+        ...row,
+        receiptNo: candidate,
+        notes: row.notes ? `${row.notes} — رقم إيصال مصحح` : 'رقم إيصال مصحح',
+        updatedAt: now,
+      });
+    }
+  }
+  return { payments: patches, renumbered: patches.length, collisions };
+}

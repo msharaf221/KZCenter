@@ -1,12 +1,32 @@
-import { readById } from '../data/readers';
+import { readAll, readById } from '../data/readers';
 import { allocateReceiptNumber } from '../data/receiptCounter';
 import { writeTransaction } from '../data/transactions';
 import { requireRule } from '../domain/errors';
-import { counterValue, planReceiptBackfill, receiptYear } from '../domain/maintenance/receiptNumbers';
+import type { Payment } from '../domain/models';
+import { counterValue, findReceiptCollisions, planReceiptBackfill, planReceiptRenumbering, receiptYear, type ReceiptCollision } from '../domain/maintenance/receiptNumbers';
 import { counterId, formatReceiptNo } from '../domain/receipts';
 
 export function nextReceiptNo(date: string, prefix?: string): Promise<string> {
-  return writeTransaction(['counters'], tx => allocateReceiptNumber(tx.objectStore('counters'), date, prefix));
+  return writeTransaction(['payments', 'counters'], tx => allocateReceiptNumber(tx.objectStore('counters'), tx.objectStore('payments'), date, prefix));
+}
+
+/** معاينة أرقام الإيصالات المكررة (قراءة فقط) */
+export async function previewDuplicateReceipts(): Promise<ReceiptCollision[]> {
+  const payments = await readAll<Payment>('payments');
+  return findReceiptCollisions(payments);
+}
+
+/**
+ * ترقيم الإيصالات المكررة من جديد — أقدم إيصال بيحتفظ برقمه والباقي بياخد
+ * أرقام فاضية في نفس السنة، والمبالغ والربط ما بتتغيرش. معاملة واحدة.
+ */
+export function repairDuplicateReceipts(): Promise<{ renumbered: number; collisions: ReceiptCollision[] }> {
+  return writeTransaction(['payments'], async tx => {
+    const payments = await tx.objectStore('payments').getAll();
+    const plan = planReceiptRenumbering(payments, new Date().toISOString());
+    for (const row of plan.payments) await tx.objectStore('payments').put(row);
+    return { renumbered: plan.renumbered, collisions: plan.collisions };
+  });
 }
 export async function peekReceiptNo(date: string, prefix?: string): Promise<string> {
   const year = receiptYear(date);
