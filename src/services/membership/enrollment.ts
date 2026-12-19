@@ -8,6 +8,15 @@ import { generateId } from '../../lib/ids';
 import type { BillingUnit } from '../billing/unitOfWork';
 import { calculateEffectivePrice } from '../pricingService';
 
+/**
+ * عدد الأعضاء الفعلي = التسجيلات النشطة (المصدر)، مش كاش `group.studentIds`.
+ * الاتنين ممكن يختلفوا لو جهاز قديم لسه ما عملش الترحيل أو لو حصل تعديل مباشر.
+ */
+export async function countActiveMembers(unit: { index: <S extends 'enrollments'>(store: S, index: string, key: IDBValidKey) => Promise<Enrollment[]> }, groupId: string): Promise<number> {
+  const rows = await unit.index('enrollments', 'by-groupId', groupId);
+  return rows.filter(row => !row.deleted && row.status === 'active').length;
+}
+
 /** Composable work: callers own the transaction. Expected failures throw so the entire caller rolls back. */
 export async function enrollInUnit(unit: BillingUnit, studentId: string, groupId: string, initialPayment?: number, opts?: EnrollOptions) {
   validateEnrollmentInput(initialPayment, opts);
@@ -27,8 +36,9 @@ export async function enrollInUnit(unit: BillingUnit, studentId: string, groupId
   const activeEnrollment = existingEnrollments.find(e => e.status === 'active' && !e.deleted);
   requireRule(!activeEnrollment, 'الطالب مسجل بالفعل في هذه المجموعة');
 
-  // 3. Check capacity
-  requireRule(group.studentIds.length < group.maxStudents, 'المجموعة مكتملة');
+  // 3. Check capacity — من التسجيلات النشطة، فهي المرجع لو الكاش مختلف
+  const activeMembers = await countActiveMembers(unit, groupId);
+  requireRule(activeMembers < group.maxStudents, 'المجموعة مكتملة');
 
   // 4. Create enrollment record (Single Source of Truth)
   const enrollmentId = generateId();

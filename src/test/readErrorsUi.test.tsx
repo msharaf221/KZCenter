@@ -135,21 +135,18 @@ it('keeps group search/filter/actions wrapped within narrow viewports', async ()
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
 });
 
-it('searches, reviews and atomically adds a group of students without a payment', async () => {
+it('searches and atomically adds a group of students without a payment', async () => {
   const user = userEvent.setup();
   await dbPut('students', payrollStudent({ id: 'candidate-1', name: 'طالب مطلوب', enrolledGroups: [] }));
   await dbPut('groups', payrollGroup({ studentIds: [], price: 200 }));
   render(<MemoryRouter><GroupsPage /></MemoryRouter>);
   await user.click(await screen.findByRole('button', { name: 'الطلاب' }));
   expect(await screen.findByText('إضافة طلاب للمجموعة')).toBeInTheDocument();
+  expect(screen.getByText('القسط الأول لكل طالب: 200 EGP')).toBeInTheDocument();
   const search = screen.getByRole('searchbox');
   await user.type(search, 'مطلوب');
   await user.click(screen.getByRole('checkbox', { name: /طالب مطلوب/ }));
-  await user.click(screen.getByRole('button', { name: /مراجعة الإضافة/ }));
-  const confirmation = screen.getByRole('alertdialog');
-  expect(confirmation).toHaveTextContent('القسط الأول لكل طالب');
-  expect(confirmation).toHaveTextContent('لن يتم تسجيل أي دفعة الآن');
-  await user.click(screen.getByRole('button', { name: 'تأكيد التسجيل' }));
+  await user.click(screen.getByRole('button', { name: /أضف 1 للمجموعة/ }));
   await waitFor(async () => expect(await readAll('enrollments')).toHaveLength(1));
   expect(await readAll('payments')).toEqual([]);
   expect(await readAll('installments')).toMatchObject([{ studentId: 'candidate-1', amount: 200, paidAmount: 0 }]);
