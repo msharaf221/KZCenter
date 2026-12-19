@@ -37,7 +37,7 @@ function RenewForm({ open, studentId, studentName, groupId, onClose, onDone }: P
   const { user } = useAuth();
   const task = useCommandTask();
   const saving = task.pending;
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
   const currency = settings?.currency;
   const query = useCallback(async () => ({ data: await loadRenewalDialog(studentId, groupId, settings?.upcomingDueDays), months: 1, payment: '' as number | '', method: 'cash' as PaymentMethod }), [studentId, groupId, settings?.upcomingDueDays]);
   const initial = { data: null as Awaited<ReturnType<typeof loadRenewalDialog>> | null, months: 1, payment: '' as number | '', method: 'cash' as PaymentMethod };
