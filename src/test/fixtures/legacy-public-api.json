@@ -252,18 +252,20 @@
   "supabase": {
     "values": [
       "SQL_SCHEMA",
-      "clearCloudCredentials",
+      "clearCloudAccount",
       "clearSupabaseConfig",
       "cloudSignOut",
       "ensureCloudSession",
-      "getCloudCredentials",
+      "getCloudAccount",
       "getStoredSupabaseConfig",
       "getSupabaseClient",
       "getSupabaseConfigured",
       "isSupabaseConfigured",
+      "purgeLegacyStoredPassword",
       "reinitializeSupabase",
-      "saveCloudCredentials",
+      "saveCloudAccount",
       "saveSupabaseConfig",
+      "signInToCloud",
       "supabase",
       "testSupabaseConnection",
       "testSupabaseConnectionDetailed"

@@ -4,11 +4,16 @@ import { HashRouter } from 'react-router-dom';
 import AppRoutes from './app/AppRoutes';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AppProvider } from './contexts/AppContext';
+import { purgeLegacyStoredPassword } from './data/cloud/config';
 import { AuthProvider } from './contexts/AuthContext';
 import { startAutoSync } from './services/sync/auto';
 
 export default function App() {
-  useEffect(() => startAutoSync(), []);
+  useEffect(() => {
+    // تنصيبة قديمة كانت مخزّنة كلمة مرور السحابة نص في المتصفح؟ بتتشال أول ما التطبيق يفتح
+    purgeLegacyStoredPassword();
+    return startAutoSync();
+  }, []);
 
   return (
     <ErrorBoundary>

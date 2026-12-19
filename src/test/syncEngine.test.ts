@@ -7,7 +7,7 @@ import type { SyncLocal, SyncRemote, SyncRow } from '../services/sync/ports';
 import { CONFLICT_TARGET } from '../services/sync/policy';
 import { fetchAllRows } from '../services/sync/transport';
 import { ensureSessionForClient } from '../services/cloud/session';
-import { clearCloudCredentials } from '../data/cloud/config';
+import { clearCloudAccount } from '../data/cloud/config';
 import { stripInternalCloud, transformKeys, toSnakeCase } from '../domain/sync/rows';
 
 function ports() {
@@ -191,7 +191,7 @@ describe('cloud paging and session adapters', () => {
       { ok: true },
     ]);
     expect(a.auth.getSession).toHaveBeenCalledOnce();
-    clearCloudCredentials();
+    clearCloudAccount();
     expect((await ensureSessionForClient(b as unknown as SupabaseClient)).ok).toBe(false);
     await vi.runAllTimersAsync();
   });

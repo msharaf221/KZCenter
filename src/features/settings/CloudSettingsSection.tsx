@@ -2,13 +2,14 @@ import { CheckCircle, Cloud, Download, Eye, EyeOff, Loader2, RefreshCw, Save, Up
 import { useEffect, useState } from 'react';
 import { useApp } from '../../contexts/AppContext';
 import { isSupabaseConfigured } from '../../data/cloud/client';
-import { clearCloudCredentials, clearSupabaseConfig, getCloudCredentials, getStoredSupabaseConfig, saveCloudCredentials, saveSupabaseConfig } from '../../data/cloud/config';
+import { clearCloudAccount, clearSupabaseConfig, getCloudAccount, getStoredSupabaseConfig, saveCloudAccount, saveSupabaseConfig } from '../../data/cloud/config';
 import { SQL_SCHEMA } from '../../data/cloud/schema';
 import type { SyncReport } from '../../domain/sync/report';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { notify } from '../../lib/notifications';
 import { getContrastColor, validateEmail } from '../../lib/utils';
 import { testSupabaseConnection } from '../../services/cloud/connection';
+import { signInToCloud } from '../../services/cloud/session';
 import { syncCloudToLocal, syncLocalToCloud } from '../../services/sync/actions';
 import { getAutoSyncStatus, subscribeAutoSyncStatus, type AutoSyncStatus } from '../../services/sync/auto';
 
@@ -42,9 +43,8 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
     const config = getStoredSupabaseConfig();
     setSupabaseUrl(config.url);
     setSupabaseKey(config.anonKey);
-    const creds = getCloudCredentials();
-    setCloudEmail(creds.email);
-    setCloudPassword(creds.password);
+    // البريد بس هو اللي محفوظ؛ كلمة المرور مش بتتخزن على الجهاز
+    setCloudEmail(getCloudAccount().email);
   }, []);
   async function handleTestConnection() {
     if (!supabaseUrl || !supabaseKey) {
@@ -58,9 +58,15 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
     setTestingConnection(true);
     setConnectionStatus('idle');
     try {
-      // Save config + credentials first so test can authenticate as the tenant
+      // نحفظ الـ URL والمفتاح، وبعدين نسجّل دخول بحساب المركز (كلمة المرور مش بتتخزن)
       saveSupabaseConfig(supabaseUrl, supabaseKey);
-      saveCloudCredentials(cloudEmail, cloudPassword);
+      saveCloudAccount(cloudEmail.trim());
+      const signed = await signInToCloud(cloudEmail, cloudPassword);
+      if (!signed.ok) {
+        setConnectionStatus('error');
+        notify.error(signed.error || 'فشل تسجيل الدخول للسحابة');
+        return;
+      }
       const success = await testSupabaseConnection();
       setConnectionStatus(success ? 'success' : 'error');
       if (success) {
@@ -76,7 +82,7 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
     }
   }
 
-  function handleSaveSupabaseConfig() {
+  async function handleSaveSupabaseConfig() {
     if (!supabaseUrl || !supabaseKey) {
       notify.error('يرجى إدخال URL و Anon Key');
       return;
@@ -90,8 +96,14 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
       return;
     }
     saveSupabaseConfig(supabaseUrl, supabaseKey);
-    saveCloudCredentials(cloudEmail.trim(), cloudPassword);
-    notify.success('تم حفظ إعدادات Supabase وحساب المركز. يُنصح بإعادة تحميل الصفحة.');
+    saveCloudAccount(cloudEmail.trim());
+    const signed = await signInToCloud(cloudEmail, cloudPassword);
+    setCloudPassword('');
+    if (!signed.ok) {
+      notify.error(signed.error || 'تم حفظ الإعدادات لكن تسجيل الدخول للسحابة فشل.');
+      return;
+    }
+    notify.success('تم حفظ إعدادات Supabase وتسجيل الدخول. كلمة المرور مش محفوظة على الجهاز. يُنصح بإعادة تحميل الصفحة.');
     // سؤال إعادة التحميل — نافذة React بدل نافذة المتصفح الأصلية
     void (async () => {
       const ok = await confirm({
@@ -112,7 +124,7 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
     });
     if (!ok) return;
     clearSupabaseConfig();
-    clearCloudCredentials();
+    clearCloudAccount();
     setSupabaseUrl('');
     setSupabaseKey('');
     setCloudEmail('');
@@ -352,7 +364,7 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
               </button>
 
               <button
-                onClick={handleSaveSupabaseConfig}
+                onClick={() => { void handleSaveSupabaseConfig(); }}
                 disabled={!supabaseUrl || !supabaseKey || !cloudEmail.trim() || !cloudPassword}
                 className="flex items-center gap-2 px-4 py-2.5 text-white rounded-xl text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ backgroundColor: primaryColor, color: getContrastColor(primaryColor) }}
