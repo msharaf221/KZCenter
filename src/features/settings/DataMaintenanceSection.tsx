@@ -12,7 +12,7 @@ export default function DataMaintenanceSection({
   primaryColor: string;
   subjectPrices?: SubjectPrices;
 }) {
-  const { quality, integrityReport, busy, auditing, autoFixing, checking, handleAudit, handleAutoFix, handleIntegrityCheck, dialog } = useDataMaintenance(subjectPrices);
+  const { quality, integrityReport, receiptRepair, busy, auditing, autoFixing, checking, receiptFixing, handleAudit, handleAutoFix, handleIntegrityCheck, handleReceiptRepair, dialog } = useDataMaintenance(subjectPrices);
   const [backingUp, setBackingUp] = useState(false);
 
   const handleInstantBackup = async () => {
@@ -148,6 +148,30 @@ export default function DataMaintenanceSection({
               </div>
             )}
           </div>
+        )}
+      </div>
+
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+        <h2 className="text-lg font-bold text-gray-900 mb-2 flex items-center gap-2">
+          <ShieldCheck size={20} /> أرقام الإيصالات المكررة
+        </h2>
+        <p className="text-sm text-gray-500 mb-4">
+          لو جهازين حصّلوا في نفس الوقت، ممكن رقم إيصال يتكرر. الزرار بيفحص الأول: أقدم إيصال في كل رقم مكرر بيحتفظ برقمه،
+          والباقي بياخد أرقام جديدة في نفس السنة. المبالغ والأقساط والطلاب ما بتتغيرش.
+        </p>
+        <button
+          onClick={handleReceiptRepair}
+          disabled={busy}
+          className={`flex items-center gap-2 px-4 py-2.5 text-white rounded-xl text-sm font-medium ${receiptFixing ? 'opacity-60' : ''}`}
+          style={{ backgroundColor: primaryColor, color: getContrastColor(primaryColor) }}
+        >
+          <RefreshCw size={16} className={receiptFixing ? 'animate-spin' : ''} />
+          {receiptFixing ? 'جاري الفحص...' : 'فحص وتصحيح أرقام الإيصالات'}
+        </button>
+        {receiptRepair && (
+          <p className="mt-4 text-sm text-gray-700 bg-gray-50 border border-gray-100 rounded-xl p-3">
+            تم تصحيح <strong>{receiptRepair.renumbered}</strong> رقم إيصال.
+          </p>
         )}
       </div>
 

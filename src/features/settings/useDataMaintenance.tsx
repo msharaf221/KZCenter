@@ -6,7 +6,8 @@ import { useCommandTask } from '../../hooks/useCommandTask';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { notify } from '../../lib/notifications';
 import type { SubjectPrices } from '../../domain/subject';
-import { repairCatalogData, repairDataLinks } from '../../services/commands/maintenance';
+import { repairCatalogData, repairDataLinks, repairReceiptNumbers } from '../../services/commands/maintenance';
+import { previewDuplicateReceipts } from '../../services/receiptService';
 import { auditData } from '../../services/maintenance/quality';
 
 export function useDataMaintenance(subjectPrices: SubjectPrices) {
@@ -15,7 +16,8 @@ export function useDataMaintenance(subjectPrices: SubjectPrices) {
   const { confirm, dialog } = useConfirmDialog();
   const [quality, setQuality] = useState<QualityReport | null>(null);
   const [integrityReport, setIntegrityReport] = useState<IntegrityReport | null>(null);
-  const [operation, setOperation] = useState<'audit' | 'quality' | 'integrity' | null>(null);
+  const [operation, setOperation] = useState<'audit' | 'quality' | 'integrity' | 'receipts' | null>(null);
+  const [receiptRepair, setReceiptRepair] = useState<{ renumbered: number } | null>(null);
   const run = (name: typeof operation, action: () => Promise<void>) => task.run(async () => {
     setOperation(name);
     try { await action(); } finally { if (task.isActive()) setOperation(null); }
@@ -46,5 +48,23 @@ export function useDataMaintenance(subjectPrices: SubjectPrices) {
     if (count) notify.success(`تم إصلاح ${count} رابط وإعادة حساب ${result.recalculatedStudents} طالب`);
     else notify.success('اكتمل فحص وإصلاح الروابط');
   });
-  return { quality, integrityReport, busy: task.pending, auditing: operation === 'audit', autoFixing: operation === 'quality', checking: operation === 'integrity', handleAudit, handleAutoFix, handleIntegrityCheck, dialog };
+  const handleReceiptRepair = () => run('receipts', async () => {
+    setReceiptRepair(null);
+    const collisions = await previewDuplicateReceipts();
+    if (!task.isActive()) return;
+    if (!collisions.length) { notify.success('مفيش أرقام إيصالات مكررة ✓'); return; }
+    const total = collisions.reduce((sum, row) => sum + row.paymentIds.length - 1, 0);
+    const ok = await confirm({
+      title: 'تصحيح أرقام الإيصالات المكررة',
+      message: `فيه ${collisions.length} رقم إيصال متكرر (${total} إيصال محتاج ترقيم جديد).\nأقدم إيصال في كل مجموعة هيحتفظ برقمه، والباقي هياخدوا أرقام جديدة في نفس السنة. المبالغ والطلاب والأقساط مش هتتغير، وأرقام الإيصالات المطبوعة قبل كده هتفضل زي ما هي على الورق.`,
+      confirmLabel: 'تأكيد التصحيح',
+      danger: true,
+    });
+    if (!ok || !task.isActive()) return;
+    const result = await repairReceiptNumbers(user, true);
+    if (!task.isActive()) return;
+    setReceiptRepair({ renumbered: result.renumbered });
+    notify.success(`تم تصحيح ${result.renumbered} رقم إيصال`);
+  });
+  return { quality, integrityReport, receiptRepair, busy: task.pending, receiptFixing: operation === 'receipts', handleReceiptRepair, auditing: operation === 'audit', autoFixing: operation === 'quality', checking: operation === 'integrity', handleAudit, handleAutoFix, handleIntegrityCheck, dialog };
 }
