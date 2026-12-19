@@ -48,15 +48,6 @@ export interface Settings {
   /** حد المخزون المنخفض (تنبيه إعادة الطلب) */
   lowStockThreshold?: number;
 
-  // ==================== v9: بوابة واتساب التلقائية ====================
-  /** إعدادات بوابة واتساب للإرسال التلقائي المباشر عبر API */
-  whatsappGateway?: {
-    enabled?: boolean;
-    provider?: 'ultramsg' | 'greenapi' | 'custom';
-    instanceId?: string;
-    token?: string;
-    apiUrl?: string;
-  };
   /** المواد الدراسية المخصصة وإعدادات المواد المعدلة من قبل المستخدم */
   customSubjects?: Subject[];
 }

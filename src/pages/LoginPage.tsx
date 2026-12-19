@@ -3,14 +3,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { userErrorMessage } from '../domain/errors';
-import StudentPortalView from '../features/portal/StudentPortalView';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { notify } from '../lib/notifications';
 import { checkPasswordStrength } from '../lib/security';
 import { resetLocalDatabase } from '../services/localRecoveryService';
 
 export default function LoginPage() {
-  const [viewMode, setViewMode] = useState<'login' | 'portal'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -231,32 +229,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center p-4" dir="rtl">
-      <div className={`w-full transition-all duration-300 ${viewMode === 'portal' ? 'max-w-4xl py-6' : 'max-w-md'}`}>
-        {/* شريط التبديل بين دخول الموظفين وبوابة الطلاب */}
-        <div className="flex bg-white/90 p-1.5 rounded-2xl mb-6 max-w-sm mx-auto shadow-sm border border-indigo-100 no-print">
-          <button
-            type="button"
-            onClick={() => setViewMode('login')}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-              viewMode === 'login' ? 'bg-indigo-600 text-white shadow-xs' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            🔐 دخول الموظفين
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('portal')}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-              viewMode === 'portal' ? 'bg-indigo-600 text-white shadow-xs' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            🎓 استعلام الطالب وولي الأمر
-          </button>
-        </div>
-
-        {viewMode === 'portal' ? (
-          <StudentPortalView />
-        ) : (
+      <div className="w-full max-w-md">
           <>
             {/* Logo */}
             <div className="text-center mb-8">
@@ -370,8 +343,7 @@ export default function LoginPage() {
               {/* تأكيد إعادة تعيين قاعدة البيانات — نافذة React بدل نافذة المتصفح الأصلية */}
               {confirmDialog}
             </div>
-          </>
-        )}
+        </>
       </div>
     </div>
   );
