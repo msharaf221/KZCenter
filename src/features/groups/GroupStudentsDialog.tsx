@@ -208,9 +208,9 @@ export default function GroupStudentsDialog({
 
               {selectedStudentIds.length > 0 && (
                 <div className="kz-card-flat p-3 space-y-3">
-                  <div className="flex flex-wrap items-end gap-2">
-                    <span className="text-xs font-semibold kz-muted">تطبيق على المختارين كلهم:</span>
-                    <label className="text-[11px] kz-muted">
+                  <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+                    <span className="w-full text-xs font-semibold kz-muted">تطبيق على المختارين كلهم:</span>
+                    <label className="flex flex-col gap-1 text-[11px] kz-muted">
                       سعر شهري خاص
                       <input
                         type="number"
@@ -218,11 +218,11 @@ export default function GroupStudentsDialog({
                         step="1"
                         value={bulkDraft.priceOverride}
                         onChange={event => setBulkDraft(current => ({ ...current, priceOverride: event.target.value }))}
-                        className="kz-field mt-1 w-24 kz-num"
-                        style={{ height: '2rem', fontSize: '0.8125rem' }}
+                        className="kz-field kz-num"
+                        style={{ width: '5.5rem', height: '2rem', fontSize: '0.8125rem' }}
                       />
                     </label>
-                    <label className="text-[11px] kz-muted">
+                    <label className="flex flex-col gap-1 text-[11px] kz-muted">
                       خصم %
                       <input
                         type="number"
@@ -231,8 +231,8 @@ export default function GroupStudentsDialog({
                         step="1"
                         value={bulkDraft.discountPercent}
                         onChange={event => setBulkDraft(current => ({ ...current, discountPercent: event.target.value }))}
-                        className="kz-field mt-1 w-20 kz-num"
-                        style={{ height: '2rem', fontSize: '0.8125rem' }}
+                        className="kz-field kz-num"
+                        style={{ width: '4.5rem', height: '2rem', fontSize: '0.8125rem' }}
                       />
                     </label>
                     <button type="button" onClick={applyBulkPrice} className="kz-btn kz-btn--sm">طبّق</button>
@@ -256,8 +256,8 @@ export default function GroupStudentsDialog({
                             placeholder="سعر"
                             value={draft.priceOverride}
                             onChange={event => updateDraft(studentId, { priceOverride: event.target.value })}
-                            className="kz-field w-20 kz-num"
-                            style={{ height: '2rem', fontSize: '0.8125rem' }}
+                            className="kz-field kz-num"
+                            style={{ width: '5.5rem', height: '2rem', fontSize: '0.8125rem' }}
                           />
                           <input
                             aria-label={`خصم % لـ ${student?.name || 'طالب'}`}
@@ -268,8 +268,8 @@ export default function GroupStudentsDialog({
                             placeholder="خصم %"
                             value={draft.discountPercent}
                             onChange={event => updateDraft(studentId, { discountPercent: event.target.value })}
-                            className="kz-field w-20 kz-num"
-                            style={{ height: '2rem', fontSize: '0.8125rem' }}
+                            className="kz-field kz-num"
+                            style={{ width: '4.5rem', height: '2rem', fontSize: '0.8125rem' }}
                           />
                           <button
                             type="button"
