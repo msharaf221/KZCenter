@@ -16,6 +16,8 @@ interface StudentPickerProps {
   /** مسح البحث بعد كل اختيار والرجوع للخانة — لدورات بحث-إضافة سريعة متتالية */
   clearQueryOnSelect?: boolean;
   autoFocus?: boolean;
+  /** إخفاء شرائح المختارين لما الشاشة بتعرضهم في مكان تاني (قائمة تسعير مثلاً) */
+  showSelectedChips?: boolean;
 }
 
 const STATUS_LABEL: Record<Student['status'], string> = {
@@ -36,6 +38,7 @@ export default function StudentPicker({
   emptyHint = 'اكتب اسمًا أو رقم هاتف للبحث عن الطالب.',
   clearQueryOnSelect = false,
   autoFocus = false,
+  showSelectedChips = true,
 }: StudentPickerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -96,7 +99,7 @@ export default function StudentPicker({
 
   return (
     <div className="space-y-2">
-      {multiple && selected.length > 0 && (
+      {multiple && showSelectedChips && selected.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label="الطلاب المختارون">
           {selected.map(student => (
             <span key={student.id} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800">

@@ -200,6 +200,7 @@ export default function GroupStudentsDialog({
                 multiple
                 autoFocus
                 clearQueryOnSelect
+                showSelectedChips={false}
                 maxSelections={openSeats}
                 disabled={pending}
                 placeholder="اسم الطالب أو تليفونه أو كوده — اختار وبعدها اكتب اللي بعده"
@@ -243,8 +244,8 @@ export default function GroupStudentsDialog({
                       const student = studentById.get(studentId);
                       const draft = draftFor(studentId);
                       return (
-                        <div key={studentId} className="flex flex-wrap items-center gap-2 py-2">
-                          <span className="min-w-0 flex-1 truncate text-sm font-semibold" style={{ color: 'var(--kz-ink)' }}>
+                        <div key={studentId} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
+                          <span className="w-full min-w-0 truncate text-sm font-semibold sm:w-auto sm:flex-1" style={{ color: 'var(--kz-ink)' }}>
                             {student?.name || 'طالب'}
                             <span className="ms-1 text-[11px] font-normal kz-muted">{student?.parentPhone || ''}</span>
                           </span>
