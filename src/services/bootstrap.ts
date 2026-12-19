@@ -34,7 +34,7 @@ export async function seedDefaultData(): Promise<void> {
       email: '',
       academicYear: '2024-2025',
       currency: 'EGP',
-      primaryColor: '#6366f1',
+      primaryColor: '#1C5A46',
       fontSize: 'md',
       darkMode: false,
       notifyNewStudent: true,
