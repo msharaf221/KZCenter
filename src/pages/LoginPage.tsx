@@ -6,6 +6,7 @@ import { userErrorMessage } from '../domain/errors';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { notify } from '../lib/notifications';
 import { checkPasswordStrength } from '../lib/security';
+import { INITIAL_PASSWORD_STORAGE_KEY } from '../services/bootstrap';
 import { resetLocalDatabase } from '../services/localRecoveryService';
 
 export default function LoginPage() {
@@ -15,6 +16,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(false);
+  /** كلمة مرور أول تشغيل (عشوائية لكل تنصيب) — بتتعرض مرة واحدة وتُمسح بعد التغيير */
+  const [initialPassword, setInitialPassword] = useState('');
   // تأكيد إعادة التعيين بنافذة React بدل نافذة المتصفح الأصلية
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [newPassword, setNewPassword] = useState('');
@@ -27,6 +30,11 @@ export default function LoginPage() {
     const flag = sessionStorage.getItem('educenter_must_change_pw');
     if (flag === 'true') {
       setMustChangePassword(true);
+    }
+    try {
+      setInitialPassword(sessionStorage.getItem(INITIAL_PASSWORD_STORAGE_KEY) || '');
+    } catch {
+      setInitialPassword('');
     }
   }, []);
 
@@ -76,10 +84,6 @@ export default function LoginPage() {
       notify.error('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
       return;
     }
-    if (newPassword === 'admin123') {
-      notify.error('لا يمكن استخدام كلمة المرور الافتراضية');
-      return;
-    }
     if (newPassword !== confirmPassword) {
       notify.error('كلمتا المرور غير متطابقتين');
       return;
@@ -93,6 +97,8 @@ export default function LoginPage() {
       const success = await changePassword(password, newPassword);
       if (success) {
         setMustChangePassword(false);
+        setInitialPassword('');
+        try { sessionStorage.removeItem(INITIAL_PASSWORD_STORAGE_KEY); } catch { /* ignore */ }
         notify.success('تم تغيير كلمة المرور بنجاح! مرحباً بك.');
         navigate('/');
       }
@@ -318,12 +324,12 @@ export default function LoginPage() {
                 </button>
               </form>
 
-              {import.meta.env.DEV && (
-                <div className="mt-6 p-4 bg-gray-50 rounded-xl">
-                  <p className="text-xs text-gray-500 font-medium mb-1">بيانات الدخول الافتراضية:</p>
-                  <p className="text-xs text-gray-600">المستخدم: <strong>admin</strong></p>
-                  <p className="text-xs text-gray-600">كلمة المرور: <strong>admin123</strong></p>
-                  <p className="text-xs text-orange-600 mt-1">⚠️ سيتم طلب تغييرها فور الدخول</p>
+              {initialPassword && (
+                <div className="mt-6 p-4 bg-amber-50 border border-amber-100 rounded-xl">
+                  <p className="text-xs text-amber-800 font-bold mb-1">كلمة مرور أول تشغيل (تظهر مرة واحدة):</p>
+                  <p className="text-xs text-gray-700">المستخدم: <strong>admin</strong></p>
+                  <p className="text-xs text-gray-700">كلمة المرور: <strong dir="ltr" className="font-mono">{initialPassword}</strong></p>
+                  <p className="text-xs text-amber-700 mt-1">⚠️ اكتبها في مكان آمن؛ هيتطلب تغييرها فور الدخول.</p>
                 </div>
               )}
               {/* Reset Database Button (dev only - dangerous) */}
