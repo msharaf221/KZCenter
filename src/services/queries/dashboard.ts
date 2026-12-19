@@ -1,9 +1,10 @@
 import dayjs from 'dayjs';
 import { readSnapshot } from '../../data/readers';
-import type { Group, Student, UserRole } from '../../domain/models';
+import type { Group, ScheduleItem, Student, UserRole } from '../../domain/models';
 import { genderDistribution } from '../../domain/reporting/charts';
 import { dashboardFinance } from '../../domain/reporting/finance';
 import { getRepeatedAbsenceAlerts, type AbsenceAlert } from '../../lib/absenceAlerts';
+import { isCountedPayment } from '../../lib/billing';
 import { upcomingDues } from '../../lib/billing';
 import { visibleGroupIds } from '../../lib/permissions';
 import { findScheduleConflicts, type ScheduleConflict } from '../../lib/schedule';
@@ -27,7 +28,17 @@ export function emptyDashboardData() {
     },
     revenueData: [] as { month: string; revenue: number }[],
     genderData: [] as { name: string; value: number }[],
-    todayGroups: [] as (Group & { courseName: string; teacherName: string })[],
+    todayGroups: [] as (Group & {
+      courseName: string;
+      teacherName: string;
+      /** أول حصة النهاردة للمجموعة (لو ليها أكتر من حصة) */
+      slot?: ScheduleItem;
+      slots: ScheduleItem[];
+      /** حضور المجموعة النهاردة — مقروء من سجلات الحضور نفسها */
+      attendance: { present: number; absent: number; late: number; excused: number; recorded: boolean };
+      /** تحصيل النهاردة على المجموعة (دفعات محسوبة بس) */
+      collectedToday: number;
+    })[],
     recentStudents: [] as Student[],
     upcoming: null as ReturnType<typeof upcomingDues> | null,
     conflicts: [] as ScheduleConflict[],
@@ -50,6 +61,7 @@ export async function loadDashboardData({
 }) {
   const data = emptyDashboardData();
   const TODAY_KEY = data.todayKey;
+  const todayDate = dayjs().format('YYYY-MM-DD');
 
   const { students: allStudents, teachers, courses, groups: allGroups, payments, installments: allInstallments, enrollments: allEnrollments, refunds } = await readSnapshot([
     'students', 'teachers', 'courses', 'groups', 'payments', 'installments', 'enrollments', 'refunds',
@@ -75,15 +87,29 @@ export async function loadDashboardData({
   data.revenueData = revenueData;
   data.genderData = genderDistribution(students);
 
-  // Today's groups
+  // Today's groups — with today's slot and today's takings, ordered by the clock,
+  // so the reception board can answer "who is here, who paid, what's next".
   const todayG = groups
     .filter(g => g.schedule.some(s => s.days.includes(TODAY_KEY)))
-    .map(g => ({
-      ...g,
-      courseName: courses.find(c => c.id === g.courseId)?.name || 'غير محدد',
-      teacherName: teachers.find(t => t.id === g.teacherId)?.name || 'غير محدد',
-    }));
-  data.todayGroups = todayG.slice(0, 8);
+    .map(g => {
+      const slots = g.schedule
+        .filter(s => s.days.includes(TODAY_KEY))
+        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+      const collectedToday = payments
+        .filter(p => isCountedPayment(p) && p.date === todayDate && p.groupId === g.id)
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+      return {
+        ...g,
+        courseName: courses.find(c => c.id === g.courseId)?.name || 'غير محدد',
+        teacherName: teachers.find(t => t.id === g.teacherId)?.name || 'غير محدد',
+        slot: slots[0],
+        slots,
+        attendance: { present: 0, absent: 0, late: 0, excused: 0, recorded: false },
+        collectedToday,
+      };
+    })
+    .sort((a, b) => (a.slot?.startTime || '').localeCompare(b.slot?.startTime || ''));
+  data.todayGroups = todayG;
 
   // Recent students
   const sorted = [...students]
@@ -112,22 +138,29 @@ export async function loadDashboardData({
   });
 
   // ملخص حضور النهاردة + تنبيهات الغياب المتكرر
-  const today = dayjs().format('YYYY-MM-DD');
+  const today = todayDate;
   let present = 0,
     absent = 0,
     late = 0,
     excused = 0;
   const groupsWithRecords = new Set<string>();
+  const attendanceByGroup = new Map<string, { present: number; absent: number; late: number; excused: number; recorded: boolean }>();
   for (const g of groups) {
     const recs = await getGroupAttendanceForDate(g.id, today);
     if (recs.length > 0) groupsWithRecords.add(g.id);
+    const groupCounts = { present: 0, absent: 0, late: 0, excused: 0, recorded: recs.length > 0 };
     for (const r of recs) {
-      if (r.status === 'present') present++;
-      else if (r.status === 'absent') absent++;
-      else if (r.status === 'late') late++;
-      else if (r.status === 'excused') excused++;
+      if (r.status === 'present') { present++; groupCounts.present++; }
+      else if (r.status === 'absent') { absent++; groupCounts.absent++; }
+      else if (r.status === 'late') { late++; groupCounts.late++; }
+      else if (r.status === 'excused') { excused++; groupCounts.excused++; }
     }
+    attendanceByGroup.set(g.id, groupCounts);
   }
+  data.todayGroups = data.todayGroups.map(g => ({
+    ...g,
+    attendance: attendanceByGroup.get(g.id) || g.attendance,
+  }));
   data.todayAttendance = { present, absent, late, excused, recordedGroups: groupsWithRecords.size };
 
   const alerts = await getRepeatedAbsenceAlerts();
