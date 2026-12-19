@@ -94,7 +94,9 @@ export function withBillingTransaction<T>(work: (unit: BillingUnit) => Promise<T
       async syncGroup(id) {
         const group = await unit.get('groups', id);
         if (!group || group.status === 'ended') return;
-        const status = group.studentIds.length >= group.maxStudents ? 'full' : 'open';
+        // الحالة بتتحسب من التسجيلات النشطة (المصدر)، مش من كاش studentIds
+        const members = (await unit.index('enrollments', 'by-groupId', id)).filter(row => !row.deleted && row.status === 'active');
+        const status = members.length >= group.maxStudents ? 'full' : 'open';
         if (group.status !== status) await unit.put('groups', { ...group, status, updatedAt: new Date().toISOString() });
       },
       debtors: () => readDebtors(unit),

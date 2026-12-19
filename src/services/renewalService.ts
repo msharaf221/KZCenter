@@ -95,9 +95,11 @@ export async function renewEnrollment(opts: RenewOptions): Promise<RenewResult> 
       if (!enrollment) {
         const previous = enrollments.find(e => e.status === 'completed' || e.status === 'dropped');
         if (!previous) return { success: false, error: 'الطالب غير مسجل في هذه المجموعة — سجّله الأول' };
-        // إعادة تفعيل تسجيل قديم بتحتاج مكان في المجموعة
-        if (!group.studentIds.includes(studentId) && group.studentIds.length >= group.maxStudents) {
-          return { success: false, error: `المجموعة مكتملة (${group.studentIds.length}/${group.maxStudents})` };
+        // إعادة تفعيل تسجيل قديم بتحتاج مكان في المجموعة — العدد من التسجيلات النشطة
+        const activeMembers = (await unit.index('enrollments', 'by-groupId', groupId))
+          .filter(row => !row.deleted && row.status === 'active');
+        if (!activeMembers.some(row => row.studentId === studentId) && activeMembers.length >= group.maxStudents) {
+          return { success: false, error: `المجموعة مكتملة (${activeMembers.length}/${group.maxStudents})` };
         }
         enrollment = previous;
         reactivated = true;

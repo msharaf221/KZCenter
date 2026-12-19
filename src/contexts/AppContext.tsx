@@ -6,6 +6,7 @@ import type { Settings } from '../domain/models';
 import { useAsyncResource } from '../hooks/useAsyncResource';
 import { notify, requestNotificationPermission, updateNotificationSettings } from '../lib/notifications';
 import { setSettingsCache } from '../lib/settings';
+import { ensureRosterMigrated } from '../services/maintenance/roster';
 import { loadApplicationSettings, updateApplicationSettings } from '../services/settingsService';
 
 interface AppContextType {
@@ -29,6 +30,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     () => 'Notification' in window && Notification.permission === 'granted',
   );
+
+  useEffect(() => {
+    // ترحيل مرة واحدة: العضويات القديمة → تسجيلات، عشان التسجيلات تبقى المصدر
+    void ensureRosterMigrated().catch(error => console.error('Roster migration failed:', error));
+  }, []);
 
   useEffect(() => {
     if (!settings) return;
