@@ -44,7 +44,7 @@ function TransferForm({
   const { settings } = useApp();
   const { user } = useAuth();
   const task = useCommandTask();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   const fromGroup = groups.find(g => g.id === fromGroupId);
   const fromCourse = courses.find(c => c.id === fromGroup?.courseId);
