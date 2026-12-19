@@ -15,6 +15,7 @@ import {
   UserCog,
   Users,
   Users2,
+  Vault,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -79,6 +80,12 @@ export const APP_ROUTES: readonly AppRoute[] = [
     entity: 'payments',
     load: () => import('../pages/PaymentsPage'),
     navigation: { label: 'المدفوعات', icon: CreditCard },
+  },
+  {
+    path: '/cashbox',
+    entity: 'payments',
+    load: () => import('../pages/CashBoxPage'),
+    navigation: { label: 'تقفيل الدرج', icon: Vault },
   },
   {
     path: '/debtors',
