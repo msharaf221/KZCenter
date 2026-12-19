@@ -28,7 +28,7 @@ export default function SessionPicker({
   size = 'md',
 }: Props) {
   const { settings } = useApp();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
   const contrast = getContrastColor(primaryColor);
 
   const total = Math.max(1, Math.round(sessions) || 1);
