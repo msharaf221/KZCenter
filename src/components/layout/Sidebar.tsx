@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GraduationCap, LogOut } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { getVisibleNavigation } from '../../app/routes';
@@ -7,6 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { DebtAlert, refreshDebtAlert, subscribeDebtAlert } from '../../lib/debtAlerts';
 import { ROLE_LABEL } from '../../lib/permissions';
 import { getContrastColor } from '../../lib/utils';
+import { resolvePrimaryColor } from '../../app/theme';
 
 const SIDEBAR_SCROLL_KEY = 'educenter_sidebar_scroll_top';
 
@@ -164,14 +165,16 @@ export default function Sidebar() {
   }, [canSeeDebtors]);
 
   const visibleItems = getVisibleNavigation(user?.role);
+  const primary = resolvePrimaryColor(settings?.primaryColor);
 
   return (
     <aside
       dir="rtl"
+      data-open={sidebarOpen ? 'true' : 'false'}
       className={`
         fixed top-0 right-0 h-full z-40 flex flex-col
-        bg-white border-l border-gray-200 shadow-lg
-        sidebar-transition select-none
+        bg-white border-l border-gray-200
+        kz-shell-aside sidebar-transition select-none
         ${sidebarOpen ? 'w-64' : 'w-16'}
       `}
     >
@@ -182,11 +185,11 @@ export default function Sidebar() {
             <div
               className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
               style={{
-                backgroundColor: settings?.primaryColor || '#6366f1',
-                color: getContrastColor(settings?.primaryColor || '#6366f1'),
+                backgroundColor: primary,
+                color: getContrastColor(primary),
               }}
             >
-              E
+              <GraduationCap size={17} />
             </div>
             <span className="font-bold text-gray-900 text-sm whitespace-nowrap overflow-visible flex-1 min-w-max px-2 text-right leading-relaxed">
               {settings?.centerName || 'EduCenter Pro'}
@@ -197,11 +200,11 @@ export default function Sidebar() {
           <div
             className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm mx-auto shrink-0"
             style={{
-              backgroundColor: settings?.primaryColor || '#6366f1',
-              color: getContrastColor(settings?.primaryColor || '#6366f1'),
+              backgroundColor: primary,
+              color: getContrastColor(primary),
             }}
           >
-            E
+            <GraduationCap size={17} />
           </div>
         )}
         <button
@@ -221,7 +224,7 @@ export default function Sidebar() {
         onClickCapture={captureScroll}
         onWheel={handleUserInteraction}
         onTouchStart={handleUserInteraction}
-        className="flex-1 overflow-y-auto py-4 px-2"
+        className="flex-1 overflow-y-auto py-4 px-2.5"
       >
         {visibleItems.map(item => (
           <NavLink
@@ -231,15 +234,15 @@ export default function Sidebar() {
             onClick={captureScroll}
             className={({ isActive }) => `
               flex items-center gap-3 px-3.5 py-2.5 rounded-xl mb-1
-              transition-all duration-200 group relative
-              ${isActive ? 'text-white shadow-md' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}
+              transition-colors duration-200 group relative
+              ${isActive ? 'text-white' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}
               ${!sidebarOpen ? 'justify-center px-0' : ''}
             `}
             style={({ isActive }) =>
               isActive
                 ? {
-                    backgroundColor: settings?.primaryColor || '#6366f1',
-                    color: getContrastColor(settings?.primaryColor || '#6366f1'),
+                    backgroundColor: primary,
+                    color: getContrastColor(primary),
                   }
                 : {}
             }
@@ -281,8 +284,8 @@ export default function Sidebar() {
             <div
               className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0"
               style={{
-                backgroundColor: settings?.primaryColor || '#6366f1',
-                color: getContrastColor(settings?.primaryColor || '#6366f1'),
+                backgroundColor: primary,
+                color: getContrastColor(primary),
               }}
             >
               {user?.username?.[0]?.toUpperCase() || 'A'}
