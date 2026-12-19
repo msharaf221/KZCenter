@@ -437,8 +437,8 @@ export default function StudentFormDialog({ editor, students, groups, courses, o
           onClick={handleSave} disabled={busy}
           className="flex-1 py-2.5 text-white rounded-xl font-semibold text-sm transition-colors"
           style={{
-            backgroundColor: settings?.primaryColor || '#6366f1',
-            color: getContrastColor(settings?.primaryColor || '#6366f1'),
+            backgroundColor: settings?.primaryColor || '#1C5A46',
+            color: getContrastColor(settings?.primaryColor || '#1C5A46'),
           }}
         >
           {editingStudent ? 'تحديث' : 'إضافة'}
