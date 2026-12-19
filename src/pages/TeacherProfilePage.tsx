@@ -33,7 +33,7 @@ export default function TeacherProfilePage() {
   const { settings } = useApp();
   const { can } = useAuth();
   const showMoney = can('payroll', 'view');
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
   const query = useCallback(() => loadTeacherProfile(id || ''), [id]);
   const { data, loading, error, reload } = usePageResource(query, emptyTeacherProfile());
   const { teacher, groups, students, expenses } = data;
