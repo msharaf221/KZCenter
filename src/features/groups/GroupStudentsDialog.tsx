@@ -147,7 +147,7 @@ export default function GroupStudentsDialog({
                     disabled={pending || showEnrollConfirm}
                     onClick={() => setShowEnrollConfirm(true)}
                     className="rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
-                    style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}
+                    style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}
                   >
                     مراجعة الإضافة ({selectedStudentIds.length})
                   </button>
