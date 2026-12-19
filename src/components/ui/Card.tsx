@@ -1,5 +1,4 @@
 import { ReactNode } from 'react';
-import { getContrastColor } from '../../lib/utils';
 
 interface CardProps {
   children: ReactNode;
@@ -10,7 +9,7 @@ interface CardProps {
 export default function Card({ children, className = '', onClick }: CardProps) {
   return (
     <div
-      className={`bg-white rounded-2xl shadow-sm border border-gray-100 ${className} ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
+      className={`kz-card ${className} ${onClick ? 'cursor-pointer transition-shadow hover:shadow-md' : ''}`}
       onClick={onClick}
     >
       {children}
@@ -30,24 +29,28 @@ interface StatCardProps {
 
 export function StatCard({ title, value, icon, color, subtitle, trend, onClick }: StatCardProps) {
   return (
-    <Card className="p-5" onClick={onClick}>
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-gray-500 mb-1">{title}</p>
-          <p className="text-2xl font-bold text-gray-900">{value}</p>
-          {subtitle && <p className="text-xs text-gray-400 mt-1">{subtitle}</p>}
+    <Card className="p-3.5 sm:p-5" onClick={onClick}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="kz-metric-label leading-snug">{title}</p>
+          <p className="kz-metric-value mt-1.5 text-lg sm:text-2xl leading-tight break-words">{value}</p>
+          {subtitle && <p className="text-xs text-gray-400 mt-1 truncate">{subtitle}</p>}
           {trend && (
             <p className={`text-xs mt-1 font-medium ${trend.up ? 'text-green-600' : 'text-red-600'}`}>
               {trend.up ? '↑' : '↓'} {trend.value}%
             </p>
           )}
         </div>
-        <div
-          className="w-12 h-12 rounded-2xl flex items-center justify-center text-white"
-          style={{ backgroundColor: color, color: getContrastColor(color) }}
+        <span
+          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+            color,
+          }}
+          aria-hidden="true"
         >
           {icon}
-        </div>
+        </span>
       </div>
     </Card>
   );
