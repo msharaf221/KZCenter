@@ -11,6 +11,7 @@ import Modal from '../components/ui/Modal';
 import { useApp } from '../contexts/AppContext';
 import { useAuth } from '../contexts/AuthContext';
 import type { Group, GroupStatus, ScheduleItem } from '../domain/models';
+import type { GroupEnrollmentEntry } from '../domain/membership/types';
 import { useCommandTask } from '../hooks/useCommandTask';
 import { usePageResource } from '../hooks/usePageResource';
 import { notify } from '../lib/notifications';
@@ -105,10 +106,18 @@ export default function GroupsPage() {
       await refreshViewedGroup(groupId);
     });
   }
-  async function addStudentsToGroup(groupId: string, ids: string[], startSession: number): Promise<boolean> {
+  async function addStudentsToGroup(groupId: string, entries: GroupEnrollmentEntry[], startSession: number): Promise<boolean> {
     const result = await task.run(async () => {
-      const enrollment = await enrollGroupStudents(user, ids, groupId, { startSession });
-      notify.success(`تم تسجيل ${enrollment.enrolledCount || ids.length} طالب في المجموعة`);
+      await enrollGroupStudents(user, entries, groupId, { startSession });
+      await refreshViewedGroup(groupId);
+      return true;
+    });
+    return result ?? false;
+  }
+  /** تراجع عن آخر دفعة إضافة سريعة: إزالة الطلاب اللي اتسجلوا للتو */
+  async function undoLastEnrollment(groupId: string, studentIds: string[]): Promise<boolean> {
+    const result = await task.run(async () => {
+      for (const studentId of studentIds) await removeGroupStudent(user, studentId, groupId, 'تراجع عن إضافة سريعة');
       await refreshViewedGroup(groupId);
       return true;
     });
@@ -369,6 +378,7 @@ export default function GroupsPage() {
           pending={task.pending}
           onClose={() => { setViewGroup(null); setRemoveTarget(null); }}
           onEnroll={addStudentsToGroup}
+          onUndoEnroll={undoLastEnrollment}
           onRenew={(student, groupId) => setRenewTarget({ studentId: student.id, studentName: student.name, groupId })}
           onTransfer={(student, fromGroupId) => setTransferTarget({ studentId: student.id, studentName: student.name, fromGroupId })}
           onRemove={(student, groupId) => setRemoveTarget({ groupId, studentId: student.id, studentName: student.name })}

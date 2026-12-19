@@ -57,6 +57,20 @@ it('lets reception add several students to one group atomically and creates each
   expect(await readAll('payments')).toEqual([]);
   expect(addAuditEntry).toHaveBeenCalledTimes(1);
 });
+it('applies a per-student price or discount inside one bulk enrollment', async () => {
+  const secretary = { ...admin, role: 'secretary' as const };
+  await dbPut('students', payrollStudent({ id: 'student-2', name: 'طالب تجريبي ثان', enrolledGroups: [], parentPhone: '01000000002' }));
+  const result = await enrollGroupStudents(secretary, [
+    { studentId: 'student-1', priceOverride: 150 },
+    { studentId: 'student-2', discountPercent: 50 },
+  ], 'group-1');
+  expect(result).toMatchObject({ success: true, enrolledCount: 2 });
+  const installments = await readAll('installments');
+  expect(installments.map(row => [row.studentId, row.amount]).sort()).toEqual([['student-1', 150], ['student-2', 100]]);
+  const enrollments = await readAll('enrollments');
+  expect(enrollments.map(row => [row.studentId, row.priceOverride ?? null, row.discountPercent ?? null]).sort())
+    .toEqual([['student-1', 150, null], ['student-2', null, 50]]);
+});
 it('rolls back the entire multi-student enrollment if the group fills before every selection fits', async () => {
   const secretary = { ...admin, role: 'secretary' as const };
   await dbPut('groups', payrollGroup({ studentIds: [], maxStudents: 1 }));

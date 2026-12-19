@@ -1,7 +1,7 @@
 import { requireRule } from '../../domain/errors';
 import { WRITE_OFF_CONFIRM_WORD, type WriteOffScope } from '../../domain/ledger/writeOff';
 import { writeOffDebts } from '../debtWriteOffService';
-import { enrollStudent, enrollStudentsInGroup, unenrollStudent, type EnrollOptions } from '../enrollmentService';
+import { enrollStudent, enrollStudentsInGroup, unenrollStudent, type EnrollOptions, type GroupEnrollmentEntry } from '../enrollmentService';
 import { recordInstallmentPayment, recordRefund, voidPayment, type RecordPaymentOptions } from '../paymentService';
 import { renewEnrollment, type RenewOptions } from '../renewalService';
 import { transferStudent } from '../transferService';
@@ -36,12 +36,12 @@ export async function enrollGroupStudent(actor: Actor, studentId: string, groupI
   commandAudit(actor, { action: 'update', entity: 'group', entityId: groupId, details: `تسجيل الطالب ${studentId}${initialPayment ? ` — دفعة ${initialPayment}` : ''}` });
   return result;
 }
-export async function enrollGroupStudents(actor: Actor, studentIds: string[], groupId: string, options?: EnrollOptions) {
+export async function enrollGroupStudents(actor: Actor, entries: (string | GroupEnrollmentEntry)[], groupId: string, options?: EnrollOptions) {
   requirePermission(actor, 'groups', 'enroll');
-  requireRule(Array.isArray(studentIds) && studentIds.every(id => typeof id === 'string' && !!id.trim()), 'قائمة الطلاب غير صحيحة');
-  const uniqueIds = [...new Set(studentIds)];
+  requireRule(Array.isArray(entries) && entries.every(entry => typeof entry === 'string' || (!!entry && typeof entry.studentId === 'string')), 'قائمة الطلاب غير صحيحة');
+  const uniqueIds = [...new Set(entries.map(entry => (typeof entry === 'string' ? entry : entry.studentId)).filter(id => !!id.trim()))];
   requireRule(uniqueIds.length > 0, 'اختر طالباً واحداً على الأقل');
-  const result = await enrollStudentsInGroup(uniqueIds, groupId, { ...options, collectedBy: actor.id, collectedByName: actor.username });
+  const result = await enrollStudentsInGroup(entries, groupId, { ...options, collectedBy: actor.id, collectedByName: actor.username });
   requireRule(result.success, result.error || 'تعذّر التسجيل الجماعي');
   commandAudit(actor, {
     action: 'update',
