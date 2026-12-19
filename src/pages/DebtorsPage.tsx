@@ -34,7 +34,7 @@ export default function DebtorsPage() {
   const { can } = useAuth();
   const canCollect = can('payments', 'create');
   const canWriteOff = can('debtors', 'delete'); // إبراء الذمة = إلغاء أقساط → صلاحية حذف
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   const [showWriteOff, setShowWriteOff] = useState(false);
   const [search, setSearch] = useState('');

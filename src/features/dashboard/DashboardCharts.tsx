@@ -74,7 +74,7 @@ export default function DashboardCharts({
               label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
               labelLine={false}
             >
-              <Cell fill="#6366f1" />
+              <Cell fill="var(--kz-brand)" />
               <Cell fill="#ec4899" />
             </Pie>
             <Legend />

@@ -24,11 +24,11 @@ import { downloadCSV, formatCurrency, formatDate, getContrastColor, paymentStatu
 import { loadDailyReportData } from '../services/queries/dailyReports';
 
 const PIE_COLORS = ['#22c55e', '#f97316', '#ef4444'];
-const TYPE_COLORS = ['#6366f1', '#8b5cf6', '#ec4899'];
+const TYPE_COLORS = ['#1C5A46', '#2B5C7C', '#A0751C'];
 
 export default function DailyReportsPage() {
   const { settings } = useApp();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   const [selectedDate, setSelectedDate] = useState(dayjs().format('YYYY-MM-DD'));
 

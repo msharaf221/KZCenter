@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS_VALUES: Settings = {
   id: 'main',
   centerName: 'EduCenter Pro',
   currency: 'EGP',
-  primaryColor: '#6366f1',
+  primaryColor: '#1C5A46',
   fontSize: 'md',
   darkMode: false,
   notifyNewStudent: true,

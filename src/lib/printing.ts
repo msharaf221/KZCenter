@@ -50,7 +50,7 @@ function escapeHtml(value: unknown): string {
 }
 
 function centerStyles(settings?: Settings | null): string {
-  const primary = settings?.primaryColor || '#6366f1';
+  const primary = settings?.primaryColor || '#1C5A46';
   return `
     :root { --primary: ${primary}; }
     * { box-sizing: border-box; }
@@ -472,7 +472,7 @@ function generateCardHtmlString(student: Student, opts: StudentCardPrintOptions,
  */
 export function buildStudentCardHtml(student: Student, opts: StudentCardPrintOptions = {}): string {
   const { settings } = opts;
-  const primary = settings?.primaryColor || '#6366f1';
+  const primary = settings?.primaryColor || '#1C5A46';
   const centerName = settings?.centerName || 'المركز التعليمي';
 
   return `
@@ -509,7 +509,7 @@ export function printStudentCard(student: Student, opts: StudentCardPrintOptions
  */
 export function printBatchStudentCards(students: Student[], opts: StudentCardPrintOptions = {}): void {
   const { settings } = opts;
-  const primary = settings?.primaryColor || '#6366f1';
+  const primary = settings?.primaryColor || '#1C5A46';
   const centerName = settings?.centerName || 'المركز التعليمي';
 
   const cardsHtml = students.map(student => generateCardHtmlString(student, opts, primary, centerName)).join('');

@@ -314,7 +314,7 @@ export default function StudentsPage() {
                 <button
                   onClick={openAdd}
                   className="flex items-center gap-2 px-4 py-2.5 text-white rounded-xl text-sm font-medium transition-colors"
-                  style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}
+                  style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}
                 >
                   <Plus size={16} />
                   إضافة طالب

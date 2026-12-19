@@ -39,7 +39,7 @@ export function createSettingsDraft(settings?: Settings | null): SettingsDraft {
     email: settings?.email || '',
     academicYear: settings?.academicYear || '',
     currency: settings?.currency || 'EGP',
-    primaryColor: settings?.primaryColor || '#6366f1',
+    primaryColor: settings?.primaryColor || '#1C5A46',
     fontSize: settings?.fontSize || 'md',
     notifyNewStudent: settings?.notifyNewStudent ?? true,
     notifyAbsence: settings?.notifyAbsence ?? true,

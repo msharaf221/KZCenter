@@ -35,7 +35,7 @@ export default function QuickCollectDialog({
   const task = useCommandTask();
   const { settings } = useApp();
   const { user } = useAuth();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payDate, setPayDate] = useState(dayjs().format('YYYY-MM-DD'));

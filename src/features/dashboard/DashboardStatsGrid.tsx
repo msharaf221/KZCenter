@@ -36,33 +36,33 @@ export default function DashboardStatsGrid({
   onNavigateToDebtors,
 }: DashboardStatsGridProps) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       <StatCard
         title="الطلاب النشطون"
         value={stats.activeStudents}
         icon={<GraduationCap size={24} />}
-        color="#6366f1"
+        color="var(--kz-brand)"
         subtitle="طالب مسجل"
       />
       <StatCard
         title="المدرسون النشطون"
         value={stats.teachers}
         icon={<Users size={24} />}
-        color="#8b5cf6"
+        color="var(--kz-info)"
         subtitle="مدرس"
       />
       <StatCard
         title="الكورسات"
         value={stats.courses}
         icon={<BookOpen size={24} />}
-        color="#ec4899"
+        color="var(--kz-plum)"
         subtitle="كورس متاح"
       />
       <StatCard
         title="المجموعات المفتوحة"
         value={stats.groups}
         icon={<Users2 size={24} />}
-        color="#14b8a6"
+        color="var(--kz-ok)"
         subtitle="مجموعة"
       />
       {showMoney && (
@@ -70,7 +70,7 @@ export default function DashboardStatsGrid({
           title="إجمالي الإيرادات"
           value={formatCurrency(stats.totalRevenue, currency)}
           icon={<DollarSign size={24} />}
-          color="#22c55e"
+          color="var(--kz-ok)"
           subtitle="مجموع المدفوعات"
         />
       )}
@@ -79,7 +79,7 @@ export default function DashboardStatsGrid({
           title="المدفوعات المعلقة"
           value={stats.pendingPayments}
           icon={<AlertCircle size={24} />}
-          color="#f97316"
+          color="var(--kz-warn)"
           subtitle={formatCurrency(stats.pendingAmount, currency)}
         />
       )}
@@ -88,7 +88,7 @@ export default function DashboardStatsGrid({
           title="طلاب عليهم مبالغ"
           value={debtAlert && !debtAlert.loading && !debtAlert.unavailable ? debtAlert.debtorsCount : '—'}
           icon={<AlertTriangle size={24} />}
-          color="#ef4444"
+          color="var(--kz-bad)"
           subtitle={
             !debtAlert || debtAlert.loading
               ? 'جاري تحديث أرصدة الطلاب'
@@ -105,7 +105,7 @@ export default function DashboardStatsGrid({
         title="حصص اليوم"
         value={todayGroupsCount}
         icon={<Clock size={24} />}
-        color="#3b82f6"
+        color="var(--kz-info)"
         subtitle={getArabicDay(todayKey)}
       />
       {showMoney && (
@@ -113,7 +113,7 @@ export default function DashboardStatsGrid({
           title="معدل النمو (إيرادات)"
           value={`${stats.growthRate >= 0 ? '↑' : '↓'} ${Math.abs(Math.round(stats.growthRate))}%`}
           icon={<TrendingUp size={24} />}
-          color={stats.growthRate >= 0 ? '#06b6d4' : '#ef4444'}
+          color={stats.growthRate >= 0 ? 'var(--kz-brand)' : 'var(--kz-bad)'}
           subtitle="مقارنة بالشهر الماضي"
         />
       )}

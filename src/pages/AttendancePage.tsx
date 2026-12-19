@@ -303,7 +303,7 @@ export default function AttendancePage() {
               <button onClick={handleSave} disabled={saving || !canRecord || !registerReady || markedCount === 0}
                 title={!canRecord ? 'ليس لديك صلاحية تسجيل الحضور' : markedCount === 0 ? 'حدد حالة طالب واحد على الأقل قبل الحفظ' : ''}
                 className="w-full flex items-center justify-center gap-2 py-3 text-white rounded-xl font-bold text-sm transition-colors disabled:opacity-60"
-                style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}>
+                style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}>
                 <Save size={18} />
                 {saving ? 'جاري الحفظ...' : counts.unmarked > 0 ? `حفظ الحالات المحددة (${markedCount})` : 'حفظ الحضور'}
               </button>

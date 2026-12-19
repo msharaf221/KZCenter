@@ -21,7 +21,7 @@ export function useTableImport(open: boolean, onDone: () => void) {
   const { confirm, dialog: repairDialog } = useConfirmDialog();
   const canRepair = can('settings', 'edit');
 
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   const fileRef = useRef<HTMLInputElement>(null);
 

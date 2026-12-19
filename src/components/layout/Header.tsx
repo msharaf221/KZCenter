@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { AppNotification, clearAppNotifications, getAppNotifications, markAppNotificationsAsRead } from '../../lib/notifications';
 import { globalSearch, kindLabel, type SearchResult } from '../../lib/search';
 import { formatDateTime, getContrastColor } from '../../lib/utils';
+import { resolvePrimaryColor } from '../../app/theme';
 
 interface HeaderProps {
   title: string;
@@ -81,6 +82,7 @@ export default function Header({ title }: HeaderProps) {
   }, []);
 
   const unreadCount = notifications.filter(n => !n.read).length;
+  const primary = resolvePrimaryColor(settings?.primaryColor);
 
   const handleMarkRead = () => {
     markAppNotificationsAsRead();
@@ -91,9 +93,9 @@ export default function Header({ title }: HeaderProps) {
   };
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-30 bg-white border-b border-gray-200 h-16"
+    <header className="kz-shell-header fixed top-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-b border-gray-200 h-16"
       style={{ right: sidebarOpen ? '256px' : '64px', transition: 'right 0.3s ease' }}>
-      <div className="flex items-center justify-between gap-2 h-full px-3 sm:px-6">
+      <div className="flex items-center justify-between gap-2 h-full px-3 sm:px-6 lg:px-8">
         {/* Right side */}
         <div className="flex items-center min-w-0 gap-2 sm:gap-4">
           <button
@@ -103,19 +105,19 @@ export default function Header({ title }: HeaderProps) {
           >
             <Menu size={20} />
           </button>
-          <h1 className="text-sm sm:text-lg truncate font-bold text-gray-900">{title}</h1>
+          <h1 className="text-sm sm:text-base truncate font-semibold text-gray-900">{title}</h1>
         </div>
 
         {/* Left side */}
-        <div className="flex items-center shrink-0 gap-1 sm:gap-3">
+        <div className="flex items-center shrink-0 gap-1 sm:gap-2">
           {/* بحث شامل (Ctrl+K) بنتائج فورية من كل الكيانات */}
           <div ref={searchBoxRef} className="relative hidden md:block">
-            <div className="flex items-center gap-2 bg-gray-100 rounded-xl px-3 py-2">
+            <div className="flex items-center gap-2 bg-gray-100 rounded-xl px-3 py-2 border border-transparent focus-within:border-gray-300">
               <Search size={16} className="text-gray-400" />
               <input
                 ref={inputRef}
                 type="text"
-                placeholder="بحث شامل… (Ctrl+K)"
+                placeholder="بحث شامل…"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onFocus={() => { if (results.length) setSearchOpen(true); }}
@@ -128,13 +130,17 @@ export default function Header({ title }: HeaderProps) {
                     setSearchOpen(false);
                   }
                 }}
-                className="bg-transparent text-sm text-gray-700 placeholder-gray-400 outline-none w-48"
+                className="bg-transparent text-sm text-gray-700 placeholder-gray-400 outline-none w-44"
               />
-              {searching && <span className="text-[10px] text-gray-400">…</span>}
+              {searching ? (
+                <span className="text-[10px] text-gray-400">…</span>
+              ) : (
+                <span className="kz-kbd">Ctrl K</span>
+              )}
             </div>
 
             {searchOpen && (
-              <div className="absolute left-0 mt-2 w-96 max-h-96 overflow-y-auto bg-white rounded-2xl shadow-xl border border-gray-100 z-50">
+              <div className="absolute left-0 mt-2 w-96 max-h-96 overflow-y-auto bg-white rounded-2xl shadow-xl border border-gray-100 z-50 p-1.5">
                 {results.length === 0 ? (
                   <p className="p-4 text-sm text-gray-400 text-center">مفيش نتائج لـ «{query}»</p>
                 ) : (
@@ -142,9 +148,9 @@ export default function Header({ title }: HeaderProps) {
                     <button
                       key={`${r.kind}-${r.id}`}
                       onClick={() => { if (r.to) navigate(r.to); setSearchOpen(false); setQuery(''); }}
-                      className="w-full text-right px-4 py-2.5 hover:bg-gray-50 border-b border-gray-50 last:border-0 flex items-center gap-3"
+                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-gray-50 flex items-center gap-3"
                     >
-                      <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">
+                      <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">
                         {kindLabel(r.kind)}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -183,7 +189,7 @@ export default function Header({ title }: HeaderProps) {
               {unreadCount > 0 && (
                 <span
                   className="absolute top-1 right-1 w-2 h-2 rounded-full"
-                  style={{ backgroundColor: '#ef4444' }}
+                  style={{ backgroundColor: 'var(--kz-bad)' }}
                 />
               )}
             </button>
@@ -192,7 +198,7 @@ export default function Header({ title }: HeaderProps) {
             {showNotifications && (
               <div className="absolute left-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden z-50">
                 <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-                  <h3 className="font-bold text-gray-900">الإشعارات</h3>
+                  <h3 className="font-semibold text-gray-900">الإشعارات</h3>
                   <div className="flex gap-2">
                     <button onClick={handleClear} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="مسح الكل">
                       <Trash2 size={16} />
@@ -217,9 +223,9 @@ export default function Header({ title }: HeaderProps) {
                               <Bell size={16} />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-bold text-gray-900 mb-1">{notif.title}</p>
+                              <p className="text-sm font-semibold text-gray-900 mb-1">{notif.title}</p>
                               <p className="text-sm text-gray-600 mb-2 leading-relaxed">{notif.message}</p>
-                              <p className="text-xs text-gray-400" dir="ltr">{formatDateTime(notif.date)}</p>
+                              <p className="text-xs text-gray-400 kz-num" dir="ltr">{formatDateTime(notif.date)}</p>
                             </div>
                           </div>
                         </div>
@@ -233,8 +239,8 @@ export default function Header({ title }: HeaderProps) {
 
           {/* User avatar */}
           <div
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-sm cursor-pointer"
-            style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}
+            className="w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm cursor-pointer"
+            style={{ backgroundColor: primary, color: getContrastColor(primary) }}
           >
             {user?.username?.[0]?.toUpperCase() || 'A'}
           </div>

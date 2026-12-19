@@ -99,7 +99,8 @@ export function getArabicDay(day: string): string {
 // ==================== NUMBER UTILS ====================
 
 export function formatCurrency(amount: number, currency = 'EGP'): string {
-  return `${amount.toLocaleString('ar-EG')} ${currency}`;
+  // أرقام لاتينية بفواصل — تتقري بسرعة من بعيد وفي الإيصالات
+  return `${amount.toLocaleString('en-US')} ${currency}`;
 }
 
 /**

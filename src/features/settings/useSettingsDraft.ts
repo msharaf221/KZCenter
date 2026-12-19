@@ -25,5 +25,5 @@ export function useSettingsDraft() {
     }
   }
 
-  return { form, setForm, handleSaveGeneral, primaryColor: settings?.primaryColor || '#6366f1' };
+  return { form, setForm, handleSaveGeneral, primaryColor: settings?.primaryColor || '#1C5A46' };
 }

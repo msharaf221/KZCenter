@@ -14,8 +14,11 @@ import DashboardConflictsCard from '../features/dashboard/DashboardConflictsCard
 import DashboardDebtorsCard from '../features/dashboard/DashboardDebtorsCard';
 import DashboardRenewalsCard from '../features/dashboard/DashboardRenewalsCard';
 import DashboardStatsGrid from '../features/dashboard/DashboardStatsGrid';
-import DashboardTodayScheduleCard from '../features/dashboard/DashboardTodayScheduleCard';
 import DashboardUpcomingCard from '../features/dashboard/DashboardUpcomingCard';
+import QuickCollectDialog, { type QuickCollectTarget } from '../features/payments/QuickCollectDialog';
+import DayBoard from '../features/reception/DayBoard';
+import ReceptionSearch from '../features/reception/ReceptionSearch';
+import RecentStudentsCard from '../features/reception/RecentStudentsCard';
 import { usePageResource } from '../hooks/usePageResource';
 import { showBackupReminder } from '../lib/autoBackup';
 import { type DebtAlert, refreshDebtAlert, subscribeDebtAlert } from '../lib/debtAlerts';
@@ -30,16 +33,18 @@ export default function DashboardPage() {
   const { settings } = useApp();
   const { can, user } = useAuth();
   const navigate = useNavigate();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   /** الأرقام المالية لمن عنده صلاحية المدفوعات — المدرس/المشرف يشوفوا الأكاديمي بس */
   const showMoney = can('payments', 'view');
   const canSeeDebtors = can('debtors', 'view');
   const canRenew = can('payments', 'create');
+  const canCollect = can('payments', 'create');
 
   const [debtAlert, setDebtAlert] = useState<DebtAlert | null>(null);
   const [topDebtors, setTopDebtors] = useState<DebtorRow[]>([]);
   const [renewTarget, setRenewTarget] = useState<RenewalCandidate | null>(null);
+  const [collectTarget, setCollectTarget] = useState<QuickCollectTarget | null>(null);
 
   const query = useCallback(() => loadDashboardData({
     role: user?.role,
@@ -126,7 +131,14 @@ export default function DashboardPage() {
   return (
     <Layout title="لوحة التحكم">
       <div className="space-y-6">
-        {/* Stat Cards */}
+        {/* الاستقبال: صندوق واحد يجاوب مين الطالب، دفع ولا لأ، والنظام إيه بعد كده */}
+        <ReceptionSearch
+          currency={settings?.currency}
+          showMoney={showMoney}
+          canCollect={canCollect}
+          onCollect={setCollectTarget}
+        />
+
         <DashboardStatsGrid
           stats={stats}
           todayGroupsCount={todayGroups.length}
@@ -145,68 +157,71 @@ export default function DashboardPage() {
           />
         )}
 
-        {/* Charts Row */}
-        <DashboardCharts
-          showMoney={showMoney}
-          revenueData={revenueData}
-          genderData={genderData}
-          primaryColor={primaryColor}
-          currency={settings?.currency}
-        />
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6 items-start">
+          {/* عمود الاستقبال: اليوم بالترتيب، ثم اللي جاي، ثم التجديدات */}
+          <div className="space-y-6 min-w-0">
+            <DayBoard
+              todayGroups={todayGroups}
+              todayKey={TODAY_KEY}
+              currency={settings?.currency}
+              showMoney={showMoney}
+            />
 
-        {/* Upcoming Due Installments */}
-        {showMoney && (
-          <DashboardUpcomingCard
-            upcoming={upcoming}
-            recentStudents={recentStudents}
-            upcomingDueDays={settings?.upcomingDueDays}
-            currency={settings?.currency}
-            onNavigateToPayments={() => navigate('/payments')}
-          />
-        )}
+            {showMoney && (
+              <DashboardUpcomingCard
+                upcoming={upcoming}
+                recentStudents={recentStudents}
+                upcomingDueDays={settings?.upcomingDueDays}
+                currency={settings?.currency}
+                onNavigateToPayments={() => navigate('/payments')}
+              />
+            )}
 
-        {/* Today Attendance Summary */}
-        <DashboardAttendanceCard todayAttendance={todayAttendance} />
+            <DashboardRenewalsCard
+              renewals={renewals}
+              showMoney={showMoney}
+              canRenew={canRenew}
+              centerName={settings?.centerName}
+              currency={settings?.currency}
+              onNavigateToStudent={(studentId) => navigate(`/students/${studentId}`)}
+              onSelectRenew={setRenewTarget}
+            />
 
-        {/* Absence Alerts */}
-        <DashboardAbsenceAlertsCard
-          absenceAlerts={absenceAlerts}
-          onNavigateToStudent={(studentId) => navigate(`/students/${studentId}`)}
-        />
+            <DashboardCharts
+              showMoney={showMoney}
+              revenueData={revenueData}
+              genderData={genderData}
+              primaryColor={primaryColor}
+              currency={settings?.currency}
+            />
+          </div>
 
-        {/* Schedule Conflicts */}
-        <DashboardConflictsCard
-          conflicts={conflicts}
-          onNavigateToGroups={() => navigate('/groups')}
-        />
+          {/* عمود المتابعة: حضور، غياب، مديونيات، تعارضات */}
+          <div className="space-y-6 min-w-0">
+            <DashboardAttendanceCard todayAttendance={todayAttendance} />
 
-        {/* Membership Renewals */}
-        <DashboardRenewalsCard
-          renewals={renewals}
-          showMoney={showMoney}
-          canRenew={canRenew}
-          centerName={settings?.centerName}
-          currency={settings?.currency}
-          onNavigateToStudent={(studentId) => navigate(`/students/${studentId}`)}
-          onSelectRenew={setRenewTarget}
-        />
+            <DashboardAbsenceAlertsCard
+              absenceAlerts={absenceAlerts}
+              onNavigateToStudent={(studentId) => navigate(`/students/${studentId}`)}
+            />
 
-        {/* Top Debtors */}
-        <DashboardDebtorsCard
-          canSeeDebtors={canSeeDebtors}
-          topDebtors={topDebtors}
-          debtAlert={debtAlert}
-          currency={settings?.currency}
-          onNavigateToDebtors={() => navigate('/debtors')}
-          onNavigateToStudent={(studentId) => navigate(`/students/${studentId}`)}
-        />
+            <DashboardDebtorsCard
+              canSeeDebtors={canSeeDebtors}
+              topDebtors={topDebtors}
+              debtAlert={debtAlert}
+              currency={settings?.currency}
+              onNavigateToDebtors={() => navigate('/debtors')}
+              onNavigateToStudent={(studentId) => navigate(`/students/${studentId}`)}
+            />
 
-        {/* Today's Schedule & Recent Students */}
-        <DashboardTodayScheduleCard
-          todayGroups={todayGroups}
-          recentStudents={recentStudents}
-          todayKey={TODAY_KEY}
-        />
+            <DashboardConflictsCard
+              conflicts={conflicts}
+              onNavigateToGroups={() => navigate('/groups')}
+            />
+
+            <RecentStudentsCard recentStudents={recentStudents} />
+          </div>
+        </div>
       </div>
 
       {renewTarget && (
@@ -219,6 +234,13 @@ export default function DashboardPage() {
           onDone={() => loadDashboard()}
         />
       )}
+
+      <QuickCollectDialog
+        isOpen={!!collectTarget}
+        target={collectTarget}
+        onClose={() => setCollectTarget(null)}
+        onSuccess={() => loadDashboard()}
+      />
     </Layout>
   );
 }
