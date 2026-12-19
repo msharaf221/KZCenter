@@ -138,7 +138,7 @@ export default function GroupsPage() {
           {canWrite && (
             <button onClick={openAdd}
               className="flex items-center gap-2 px-4 py-2.5 text-white rounded-xl text-sm font-medium"
-              style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}>
+              style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}>
               <Plus size={16} /> إضافة مجموعة
             </button>
           )}
@@ -191,7 +191,7 @@ export default function GroupsPage() {
                     </div>
                     <div className="w-full bg-gray-100 rounded-full h-2">
                       <div className="h-2 rounded-full transition-all"
-                        style={{ width: `${fp}%`, backgroundColor: fp >= 90 ? '#ef4444' : fp >= 70 ? '#f97316' : settings?.primaryColor || '#6366f1' }} />
+                        style={{ width: `${fp}%`, backgroundColor: fp >= 90 ? '#ef4444' : fp >= 70 ? '#f97316' : settings?.primaryColor || '#1C5A46' }} />
                     </div>
                   </div>
 
@@ -319,7 +319,7 @@ export default function GroupsPage() {
                       onClick={() => toggleDay(idx, d.key)}
                       className={`px-2 py-1 rounded-lg text-xs font-medium transition-colors
                         ${sched.days.includes(d.key) ? 'text-white' : 'bg-gray-100 text-gray-600'}`}
-                      style={sched.days.includes(d.key) ? { backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') } : {}}>
+                      style={sched.days.includes(d.key) ? { backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') } : {}}>
                       {d.label}
                     </button>
                   ))}
@@ -350,7 +350,7 @@ export default function GroupsPage() {
         </div>
         <div className="flex gap-3 mt-5">
           <button onClick={handleSave} disabled={task.pending} className="flex-1 py-2.5 text-white rounded-xl font-semibold text-sm"
-            style={{ backgroundColor: settings?.primaryColor || '#6366f1', color: getContrastColor(settings?.primaryColor || '#6366f1') }}>
+            style={{ backgroundColor: settings?.primaryColor || '#1C5A46', color: getContrastColor(settings?.primaryColor || '#1C5A46') }}>
             {editing ? 'تحديث' : 'إضافة'}
           </button>
           <button onClick={() => setShowModal(false)} className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-semibold text-sm">إلغاء</button>
