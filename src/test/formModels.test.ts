@@ -13,7 +13,7 @@ describe('settings draft model', () => {
       centerName: '',
       currency: 'EGP',
       fontSize: 'md',
-      primaryColor: '#6366f1',
+      primaryColor: '#1C5A46',
       sessionsPerMonth: 8,
       graceDays: 0,
       upcomingDueDays: 3,
