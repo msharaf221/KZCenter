@@ -1,10 +1,10 @@
 import { readById, readByIndex } from '../data/readers';
 import { requireRule, userErrorMessage } from '../domain/errors';
-import type { EnrollOptions } from '../domain/membership/types';
+import type { EnrollOptions, GroupEnrollmentEntry } from '../domain/membership/types';
 import type { Enrollment, Student } from '../domain/models';
 import { withBillingTransaction } from './billing/unitOfWork';
 import { detachInUnit, enrollInUnit } from './membership/enrollment';
-export type { EnrollOptions } from '../domain/membership/types';
+export type { EnrollOptions, GroupEnrollmentEntry } from '../domain/membership/types';
 
 /** Legacy single-membership API; larger commands compose the same work inside their own transaction. */
 export async function enrollStudent(studentId: string, groupId: string, initialPayment?: number, opts?: EnrollOptions): Promise<{ success: boolean; error?: string; enrollmentId?: string; monthlyPrice?: number }> {
@@ -12,15 +12,26 @@ export async function enrollStudent(studentId: string, groupId: string, initialP
   catch (error) { return { success: false, error: userErrorMessage(error, 'تعذّر إتمام العملية. لم يتم حفظ تغييرات جزئية.') }; }
 }
 /** Register a selected group of students in one all-or-nothing billing transaction. */
-export async function enrollStudentsInGroup(studentIds: string[], groupId: string, opts?: EnrollOptions): Promise<{ success: boolean; error?: string; enrolledCount?: number; studentIds?: string[] }> {
+/**
+ * سجل مجموعة من الطلاب في معاملة واحدة (كلهم أو مفيش حد).
+ * كل سطر يقدر يحدد تسعيره الخاص (سعر/خصم)؛ الخيارات المشتركة (بداية الحصة مثلاً)
+ * بتتطبق على الكل.
+ */
+export async function enrollStudentsInGroup(entries: (string | GroupEnrollmentEntry)[], groupId: string, opts?: EnrollOptions): Promise<{ success: boolean; error?: string; enrolledCount?: number; studentIds?: string[] }> {
   try {
-    requireRule(Array.isArray(studentIds) && studentIds.every(id => typeof id === 'string' && !!id.trim()), 'قائمة الطلاب غير صحيحة');
+    requireRule(Array.isArray(entries) && entries.every(entry => typeof entry === 'string' || (!!entry && typeof entry.studentId === 'string')), 'قائمة الطلاب غير صحيحة');
     requireRule(typeof groupId === 'string' && !!groupId.trim(), 'المجموعة غير صحيحة');
-    const uniqueIds = [...new Set(studentIds)];
-    requireRule(uniqueIds.length > 0, 'اختر طالباً واحداً على الأقل');
+    const normalized: GroupEnrollmentEntry[] = entries.map(entry => (typeof entry === 'string' ? { studentId: entry } : entry));
+    requireRule(normalized.every(entry => !!entry.studentId.trim()), 'قائمة الطلاب غير صحيحة');
+    const seen = new Set<string>();
+    const unique = normalized.filter(entry => (seen.has(entry.studentId) ? false : (seen.add(entry.studentId), true)));
+    requireRule(unique.length > 0, 'اختر طالباً واحداً على الأقل');
     return await withBillingTransaction(async unit => {
-      for (const studentId of uniqueIds) await enrollInUnit(unit, studentId, groupId, undefined, opts);
-      return { success: true as const, enrolledCount: uniqueIds.length, studentIds: uniqueIds };
+      for (const entry of unique) {
+        const { studentId, ...overrides } = entry;
+        await enrollInUnit(unit, studentId, groupId, undefined, { ...opts, ...overrides });
+      }
+      return { success: true as const, enrolledCount: unique.length, studentIds: unique.map(entry => entry.studentId) };
     });
   } catch (error) {
     return { success: false, error: userErrorMessage(error, 'تعذّر إتمام التسجيل الجماعي. لم يتم حفظ تغييرات جزئية.') };

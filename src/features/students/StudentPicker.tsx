@@ -1,7 +1,8 @@
 import { Check, Search, X } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { Student } from '../../domain/models';
 import { normalizeSearchText } from '../../domain/searchText';
+import { getStudentCode } from '../../lib/barcode';
 
 interface StudentPickerProps {
   students: Student[];
@@ -12,6 +13,9 @@ interface StudentPickerProps {
   maxSelections?: number;
   placeholder?: string;
   emptyHint?: string;
+  /** مسح البحث بعد كل اختيار والرجوع للخانة — لدورات بحث-إضافة سريعة متتالية */
+  clearQueryOnSelect?: boolean;
+  autoFocus?: boolean;
 }
 
 const STATUS_LABEL: Record<Student['status'], string> = {
@@ -30,8 +34,11 @@ export default function StudentPicker({
   maxSelections,
   placeholder = 'اكتب اسم الطالب أو رقم هاتفه/ولي الأمر...',
   emptyHint = 'اكتب اسمًا أو رقم هاتف للبحث عن الطالب.',
+  clearQueryOnSelect = false,
+  autoFocus = false,
 }: StudentPickerProps) {
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const normalizedQuery = normalizeSearchText(query);
   const selected = useMemo(() => {
@@ -42,7 +49,7 @@ export default function StudentPicker({
     if (!normalizedQuery) return [];
     return students
       .filter(student => !student.deleted)
-      .filter(student => [student.name, student.phone, student.parentPhone, student.gradeLevel]
+      .filter(student => [student.name, student.phone, student.parentPhone, student.gradeLevel, getStudentCode(student)]
         .some(value => normalizeSearchText(value).includes(normalizedQuery)))
       .sort((a, b) => {
         const aName = normalizeSearchText(a.name);
@@ -61,8 +68,18 @@ export default function StudentPicker({
       setQuery('');
       return;
     }
-    if (isSelected) onChange(selectedIds.filter(selectedId => selectedId !== id));
-    else if (availableSlots > 0) onChange([...selectedIds, id]);
+    if (isSelected) {
+      onChange(selectedIds.filter(selectedId => selectedId !== id));
+      return;
+    }
+    if (availableSlots > 0) {
+      onChange([...selectedIds, id]);
+      if (clearQueryOnSelect) {
+        // نفس الشاشة: بعد الإضافة الخانة تفضل فاضية وجاهزة لاسم اللي بعده
+        setQuery('');
+        inputRef.current?.focus();
+      }
+    }
   }
 
   function removeStudent(id: string) {
@@ -122,7 +139,9 @@ export default function StudentPicker({
           <Search size={17} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             id={inputId}
+            ref={inputRef}
             type="search"
+            autoFocus={autoFocus}
             value={query}
             disabled={disabled}
             onChange={event => setQuery(event.target.value)}

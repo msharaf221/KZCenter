@@ -18,3 +18,8 @@ export interface EnrollOptions {
   collectedBy?: string;
   collectedByName?: string;
 }
+
+/** سطر تسجيل جماعي: طالب + تسعيره الخاص (سعر/خصم) — باقي الخيارات مشتركة للدفعة */
+export interface GroupEnrollmentEntry extends EnrollOptions {
+  studentId: string;
+}
