@@ -13,7 +13,7 @@ import { useFilePreview } from './useFilePreview';
 export function useSheetImport(open: boolean, onDone: () => void) {
   const { settings } = useApp();
 
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   const fileRef = useRef<HTMLInputElement>(null);
 
