@@ -12,7 +12,7 @@ interface PaginationProps {
 
 export default function Pagination({ currentPage, totalPages, onPageChange, totalItems, pageSize }: PaginationProps) {
   const { settings } = useApp();
-  const primaryColor = settings?.primaryColor || '#6366f1';
+  const primaryColor = settings?.primaryColor || '#1C5A46';
 
   if (totalPages <= 1) return null;
 
