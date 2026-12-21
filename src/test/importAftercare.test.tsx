@@ -14,11 +14,11 @@ vi.mock('../services/imports/table', () => ({ importTableIntoDb: vi.fn() }));
 vi.mock('../services/imports/linking', () => ({ linkOrphans: vi.fn() }));
 vi.mock('../services/maintenance/quality', () => ({ auditData: vi.fn() }));
 vi.mock('../lib/notifications', () => ({ notify: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-const report: TableImportReport = { studentsCreated: 1, studentsExisting: 0, studentsMatchedByPhone: 0, teachersCreated: 0, teachersExisting: 0, coursesCreated: 0, coursesExisting: 0, groupsCreated: 0, groupsExisting: 0, enrollmentsCreated: 0, enrollmentsSkipped: 0, priceOverrides: 0, rowsWithoutSubject: 0, subjectsUsed: [], errors: [] };
+const report: TableImportReport = { studentsCreated: 1, studentsExisting: 0, studentsMatchedByPhone: 0, teachersCreated: 0, teachersExisting: 0, coursesCreated: 0, coursesExisting: 0, groupsCreated: 0, groupsExisting: 0, enrollmentsCreated: 0, enrollmentsSkipped: 0, priceOverrides: 0, rowsWithoutSubject: 0, subjectsUsed: [], errors: [], batchId: 'batch-1', fingerprint: 'fp-1', alreadyImported: false, ambiguousStudents: [], revivalSkipped: [], groupConflicts: [] };
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(importTableIntoDb).mockResolvedValue(report);
-  vi.mocked(linkOrphans).mockResolvedValue({ courses: 0, groups: 0 });
+  vi.mocked(linkOrphans).mockResolvedValue({ courses: 0, groups: 0, skipped: 0 });
   vi.mocked(auditData).mockRejectedValue(new Error('Synthetic audit read failure'));
 });
 afterEach(() => vi.restoreAllMocks());

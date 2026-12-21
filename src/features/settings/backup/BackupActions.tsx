@@ -10,6 +10,10 @@ export default function BackupActions({ isRunning, handleManualBackup, handleRes
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
       <h3 className="text-lg font-bold text-gray-900 mb-4">إجراءات سريعة</h3>
+      <p className="text-xs text-gray-500 mb-4">
+        ملف النسخة يحتوي بيانات الطلاب وأولياء الأمور، فاحفظه في مكان آمن ولا ترسله لأي شخص.
+        كلمات مرور الحسابات لا تدخل في النسخة؛ عند الاستعادة تبقى حسابات الجهاز الحالية كما هي.
+      </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {/* Manual Backup Local */}
@@ -24,7 +28,7 @@ export default function BackupActions({ isRunning, handleManualBackup, handleRes
           <div className="text-right">
             <p className="text-sm font-bold text-blue-900">نسخ احتياطي محلي (فوري)</p>
             <p className="text-xs text-blue-600">
-              {window.electronAPI?.isElectron ? 'حفظ فوري في backups/ والجهاز' : 'حفظ تلقائي بالتاريخ وتحميل JSON'}
+              {window.electronAPI?.isElectron ? 'حفظ فوري في مجلد النسخ على الجهاز' : 'تنزيل ملف JSON بالتاريخ والوقت'}
             </p>
           </div>
         </button>

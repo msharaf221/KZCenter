@@ -22,7 +22,7 @@ export function payrollGroup(overrides: Partial<Group> = {}): Group {
 
 export function payrollStudent(overrides: Partial<Student> = {}): Student {
   return {
-    id: 'student-1', name: 'طالب تجريبي أول', age: 10, gender: 'male', parentPhone: '01000000000',
+    id: 'student-1', name: 'طالب تجريبي أول', age: 10, gender: 'male', parentPhone: '01012345678',
     enrolledGroups: ['group-1'], totalPaid: 0, status: 'active',
     createdAt: PAYROLL_NOW, updatedAt: PAYROLL_NOW, ...overrides,
   };

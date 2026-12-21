@@ -4,12 +4,14 @@ import { planRosterMigration, type RosterMigrationReport } from '../../domain/ma
 import { generateId } from '../../lib/ids';
 
 const STORES = ['students', 'groups', 'enrollments', 'counters'] as const;
-const MIGRATION_FLAG = 'migration:roster-single-source';
+// v2: دمج التكرارات النشطة + إعادة بناء كاش الطلاب + احترام المحذوف-فقط.
+// العلامة الجديدة بتخلي الترحيل يشتغل مرة كمان على قواعد عدّت v1.
+const MIGRATION_FLAG = 'migration:roster-single-source-v2';
 
 /**
- * ترحيل لمرة واحدة: تحويل العضويات القديمة (groups.studentIds) لتسجيلات،
- * وتوحيد الكاش مع التسجيلات النشطة. آمن على بيانات شغالة: مش بيمسح تسجيل،
- * ومش بيعمل تسجيل مكرر، ومش بيلمس أي مبلغ أو قسط.
+ * ترحيل العضوية لمصدر واحد: تحويل العضويات القديمة لتسجيلات، دمج
+ * التكرارات النشطة، وإعادة بناء كاشي المجموعات والطلاب من التسجيلات.
+ * آمن على بيانات شغالة وذري في معاملة واحدة؛ مش بيلمس أي مبلغ أو قسط.
  */
 export function runRosterMigration(): Promise<RosterMigrationReport> {
   return writeTransaction([...STORES], async tx => {
@@ -21,7 +23,9 @@ export function runRosterMigration(): Promise<RosterMigrationReport> {
     const now = new Date().toISOString();
     const plan = planRosterMigration({ groups, students, enrollments }, now);
     for (const row of plan.enrollmentsToCreate) await tx.objectStore('enrollments').add({ ...row, id: generateId() });
+    for (const row of plan.enrollmentPatches) await tx.objectStore('enrollments').put(row);
     for (const row of plan.groupPatches) await tx.objectStore('groups').put(row);
+    for (const row of plan.studentPatches) await tx.objectStore('students').put(row);
     await tx.objectStore('counters').put({ id: MIGRATION_FLAG, value: 1, updatedAt: now });
     return plan.report;
   });
@@ -29,7 +33,7 @@ export function runRosterMigration(): Promise<RosterMigrationReport> {
 
 /**
  * بيتشغّل مرة واحدة بعد التحديث (وأي تنصيبة جديدة بتتخطاه لأن مفيش عضويات قديمة).
- * بعد كده `enrollments` هي المرجع، والكاش `groups.studentIds` بيتحدّث مع كل تغيير عضوية.
+ * بعد كده `enrollments` هي المرجع، والكاشان بيتحدّثوا مع كل تغيير عضوية.
  */
 export async function ensureRosterMigrated(): Promise<RosterMigrationReport | null> {
   const flag = await readById('counters', MIGRATION_FLAG);

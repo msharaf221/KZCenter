@@ -1,14 +1,18 @@
+import dayjs from 'dayjs';
 import { readAll, readByIndex } from '../data/readers';
+import { allocateLedger } from '../domain/ledger/allocation';
 import { carriedEnrollmentPricing } from '../domain/ledger/pricing';
+import { settleInstallmentsOnExit } from '../domain/ledger/transfer';
 import { validateEnrollmentInput } from '../domain/ledger/validation';
 import type { Enrollment, Group } from '../domain/models';
 import {
   buildMonthlyPlan,
   InstallmentStatus,
-  isCountedPayment,
   proratedFirstPeriod,
   resolveSessionsPerMonth
 } from '../lib/billing';
+import { round2 } from '../lib/money';
+import { countActiveMembers } from './membership/enrollment';
 import { generateId } from '../lib/ids';
 import { billingOperation } from './billing/operation';
 import { calculateEffectivePrice } from './pricingService';
@@ -18,7 +22,7 @@ import { calculateEffectivePrice } from './pricingService';
 export interface TransferResult {
   success: boolean;
   error?: string;
-  /** اللي كان مدفوع في المجموعة القديمة = الرصيد المرحّل */
+  /** المدفوع غير المستهلك المرحّل للمجموعة الجديدة (المستهلك والمتأخرات يفضلوا) */
   credit?: number;
   /** المتبقي على الطالب قبل التحويل */
   remainingBefore?: number;
@@ -29,10 +33,13 @@ export interface TransferResult {
 /**
  * تحويل طالب من مجموعة لمجموعة (أو من مدرس لمدرس) في عملية واحدة ذرّية.
  *
- * - التعليم القديم بيتحوّل لـ `transferred` مع التاريخ والسبب والمجموعة الهدف
- * - كل أقساط المجموعة القديمة بتتلغي، فالفلوس المدفوعة تترحل كرصيد للمجموعة
- *   الجديدة تلقائياً (عن طريق إعادة بناء المدفوع)، وأي فرق في السعر يظهر كمتبقي
- * - بتتولّد خطة أقساط جديدة في المجموعة الهدف (مع دعم الالتحاق من حصة معينة)
+ * تسوية المجموعة القديمة (settleInstallmentsOnExit):
+ * - الفترات المنتهية تفضل كاملة — المتأخرات ما بتختفيش بالتحويل.
+ * - الفترة الحالية تتقسم بالحصص: المستهلك قبل التحويل يفضل مستحقاً،
+ *   وغير المستهلك يتلغي ومدفوعه يترحل.
+ * - الفترات المستقبلية تتلغي ومدفوعها رصيد مرحّل يغطي شهر المجموعة
+ *   الجديدة، وفرق السعر/الحصص يظهر كمتبقي أو فائض صريح.
+ * - سعة المجموعة الهدف من التسجيلات النشطة، مش كاش studentIds.
  */
 export async function transferStudent(opts: {
   studentId: string;
@@ -57,9 +64,11 @@ export async function transferStudent(opts: {
     if (!student) return { success: false, error: 'الطالب غير موجود' };
     if (!fromGroup) return { success: false, error: 'المجموعة الحالية غير موجودة' };
     if (!toGroup) return { success: false, error: 'المجموعة الجديدة غير موجودة' };
+    if (student.status === 'ended') return { success: false, error: 'الطالب منتهي — فعّله الأول قبل التحويل' };
     if (toGroup.status === 'ended') return { success: false, error: 'المجموعة الجديدة منتهية' };
-    if (toGroup.studentIds.length >= toGroup.maxStudents) {
-      return { success: false, error: `المجموعة الجديدة مكتملة (${toGroup.studentIds.length}/${toGroup.maxStudents})` };
+    const activeMembers = await countActiveMembers(unit, toGroupId);
+    if (activeMembers >= toGroup.maxStudents) {
+      return { success: false, error: `المجموعة الجديدة مكتملة (${activeMembers}/${toGroup.maxStudents})` };
     }
 
     const fromEnrollments = await unit.index('enrollments', 'by-studentGroup', [studentId, fromGroupId]);
@@ -75,20 +84,57 @@ export async function transferStudent(opts: {
     const remainingBefore = before?.remaining ?? 0;
     const now = new Date().toISOString();
 
-    // 1) الرصيد المرحّل = اللي مدفوع فعلاً في أقساط المجموعة القديمة
+    // 1) تسوية أقساط المجموعة القديمة: المستهلك والمتأخرات يفضلوا،
+    //    وغير المستهلك بس هو اللي يتلغي ويترحل مدفوعه.
+    const today = dayjs().format('YYYY-MM-DD');
+    const fromCourse = await unit.get('courses', fromGroup.courseId);
+    const transferPolicyEarly = await unit.policy();
+    const fromSessionsPerMonth = resolveSessionsPerMonth({
+      courseSessionsPerMonth: fromCourse?.sessionsPerMonth,
+      settingSessionsPerMonth: transferPolicyEarly.sessionsPerMonth,
+    });
     const oldInstallments = await unit.index('installments', 'by-studentGroup', [studentId, fromGroupId]);
-    const credit = oldInstallments.filter(i => i.status !== 'cancelled').reduce((sum, i) => sum + (i.paidAmount || 0), 0);
+    const ledger = await unit.ledger(studentId);
+    const allocatedOld = allocateLedger(ledger.installments, ledger.payments, today, ledger.refunds)
+      .installments.filter(i => i.groupId === fromGroupId);
+    const paidOnOld = round2(allocatedOld
+      .filter(i => i.status !== 'cancelled')
+      .reduce((sum, i) => sum + (i.paidAmount || 0), 0));
 
-    // 2) إلغاء كل أقساط المجموعة القديمة (فالمدفوع يترحل كرصيد للمجموعة الجديدة)
-    for (const inst of oldInstallments) {
-      if (inst.status === 'cancelled') continue;
+    const settlements = settleInstallmentsOnExit(oldInstallments, {
+      today,
+      startSession: opts.startSession,
+      sessionsPerMonth: fromSessionsPerMonth,
+      joinedAtSession: activeFrom.startSession,
+    });
+    let keptOldAmount = 0;
+    for (const settlement of settlements) {
+      const inst = settlement.installment;
+      if (settlement.kind === 'keep') {
+        keptOldAmount = round2(keptOldAmount + (inst.amount || 0));
+        continue;
+      }
+      if (settlement.kind === 'prorate-current' && settlement.consumedAmount > 0) {
+        keptOldAmount = round2(keptOldAmount + settlement.consumedAmount);
+        await unit.put('installments', {
+          ...inst,
+          amount: settlement.consumedAmount,
+          notes: inst.notes
+            ? `${inst.notes} — تسوية تحويل: المستهلك فقط، والباقي مرحّل إلى ${toGroup.name}`
+            : `تسوية تحويل: المستهلك فقط، والباقي مرحّل إلى ${toGroup.name}`,
+          updatedAt: now,
+        });
+        continue;
+      }
       await unit.put('installments', {
         ...inst,
         status: 'cancelled' as InstallmentStatus,
-        notes: `ملغي: تحويل إلى ${toGroup.name}`,
+        notes: `ملغي: تحويل إلى ${toGroup.name} (فترة غير مستهلكة)`,
         updatedAt: now,
       });
     }
+    // الرصيد المرحّل = المدفوع على القديمة فوق ما فضل مستحقاً عليها
+    const credit = round2(Math.max(0, paidOnOld - keptOldAmount));
 
     // 3) التعليم القديم → transferred (سجل التحويل)
     await unit.put('enrollments', {
@@ -191,33 +237,10 @@ export async function transferStudent(opts: {
     await unit.syncGroup(fromGroupId);
     await unit.syncGroup(toGroupId);
 
-    // 6) ترحيل الدفعة غير المُستهلكة من المجموعة القديمة إلى الجديدة.
-    //    أقساط القديمة ملغاة؛ أي مبلغ دُفع ولم يُستهلك (الرصيد المرحّل credit)
-    //    يجب أن يغطّي شهر المجموعة الجديدة، وإلا الطالب يظهر مديناً رغم دفعه.
-    //    ننقل الدفعة الاشتراكية الأقدم فالأحدث حتى نُغطّي مبلغ الترحيل،
-    //    ونربطها بالمجموعة الجديدة مع مذكرة تتبّع للمراجعة.
-    const allPayments = await unit.index('payments', 'by-studentId', studentId);
-    const oldSubPayments = allPayments
-      .filter(p => isCountedPayment(p) && p.type === 'subscription' && p.groupId === fromGroupId)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-
-    let toRelocate = Math.round(credit * 100) / 100;
-    for (const p of oldSubPayments) {
-      if (toRelocate <= 0) break;
-      await unit.put('payments', {
-        ...p,
-        groupId: toGroupId,
-        courseId: toGroup.courseId,
-        notes: p.notes
-          ? `${p.notes} — مُرحّلة من ${fromGroup.name} إلى ${toGroup.name}`
-          : `مرحّلة من ${fromGroup.name} إلى ${toGroup.name}`,
-        installmentIds: [],
-        updatedAt: now,
-      });
-      toRelocate = Math.round((toRelocate - (p.amount || 0)) * 100) / 100;
-    }
-
-    // 7) إعادة توزيع المدفوع على الأقساط الجديدة + تحديث أرصدة الطالب
+    // 6) إعادة التخصيص بتنقل الفائض غير المستهلك لأقساط المجموعة الجديدة
+    //    تلقائياً (مجموعة الدفعة أولوية مش حبس) من غير ما نغيّر ربط الدفعات
+    //    التاريخي بالمجموعة القديمة.
+    // 7) إعادة توزيع المدفوع + تحديث أرصدة الطالب
     await unit.rebuild(studentId);
 
     const after = await unit.balance(studentId);
@@ -257,4 +280,15 @@ export async function getTransferHistory(studentId: string): Promise<TransferRec
       date: e.droppedAt || e.updatedAt,
       reason: e.dropReason,
     }));
+}
+
+/** عدد الأعضاء الفعلي لكل مجموعة من التسجيلات النشطة (لعرض السعة الصحيحة) */
+export async function getActiveMemberCounts(): Promise<Record<string, number>> {
+  const enrollments = await readAll<Enrollment>('enrollments');
+  const counts: Record<string, number> = {};
+  for (const row of enrollments) {
+    if (row.deleted || row.status !== 'active') continue;
+    counts[row.groupId] = (counts[row.groupId] || 0) + 1;
+  }
+  return counts;
 }

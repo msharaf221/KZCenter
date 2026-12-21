@@ -1,11 +1,29 @@
 import type { Gender } from '../models';
 
+/** أرقام عربية مشرقية (٠-٩) وفارسية (۰-۹) → لاتينية، عشان الشيتات المصرية بتتكتب بيها كتير. */
+export function toLatinDigits(s: unknown): string {
+  return String(s ?? '').replace(/[٠-٩۰-۹]/g, ch => {
+    const code = ch.charCodeAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
+}
+
+/**
+ * تحييد حقن الصيغ: قيمة نصية مستوردة تبدأ بـ = + - @ (أو تاب/CR قبلها) ممكن
+ * تتنفذ كصيغة لو اتصدّرت CSV واتفتحت في Excel. بنشيل البادئة الخطرة من
+ * الحقول النصية المستوردة (أسماء/ملاحظات) بدل ما نخزنها زي ما هي.
+ */
+export function neutralizeFormulaText(s: unknown): string {
+  return String(s ?? '').replace(/^[\t\r ]*[=+\-@]+/, '').trim();
+}
+
 /**
  * استخراج رقم موبايل مصري من نص الخلية.
- * بيدعم: 01012345678 · 1012345678 · +201012345678 · 010-1234-5678 · 010 1234 5678
+ * بيدعم: 01012345678 · 1012345678 · +201012345678 · 00201012345678 ·
+ * 010-1234-5678 · 010 1234 5678 · والأرقام العربية ٠١٠١٢٣٤٥٦٧٨
  */
 export function extractPhone(text: string): { phone?: string; name: string } {
-  const raw = String(text ?? '');
+  const raw = toLatinDigits(text ?? '');
   // نوحّد الفواصل عشان الأرقام المتقطعة تتجمع
   const compact = raw.replace(/[\s\-().]/g, '');
   // رقم موبايل مصري: 1[0125] + 8 أرقام (10 من غير الصفر)
@@ -28,9 +46,19 @@ export function extractPhone(text: string): { phone?: string; name: string } {
 // ==================== NORMALIZATION ====================
 
 export const normalize = (s: unknown): string =>
-  String(s ?? '')
+  toLatinDigits(s ?? '')
     .replace(/\s+/g, ' ')
     .trim();
+
+/**
+ * خلية CSV آمنة للتصدير: اقتباس + تحييد بداية الصيغة (= + - @) بفاصلة علوية.
+ * مواقع التصدير الحالية برا نطاق الاستيراد؛ دي الأداة اللي لازم يستخدموها.
+ */
+export function escapeCsvCell(value: unknown): string {
+  let text = String(value ?? '');
+  if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
 
 /** توحيد الألف عشان الأخطاء الإملائية والهمزات في الشيت */
 export function foldArabic(s: string): string {
@@ -70,11 +98,32 @@ export function guessGender(fullName: string): Gender {
 
 export const fold = (s: unknown): string => foldArabic(normalize(s).toLowerCase());
 
-/** توحيد رقم الموبايل المصري (01xxxxxxxxx) */
+/**
+ * توحيد رقم الموبايل المصري (01xxxxxxxxx).
+ * بيدعم: 01012345678 · 1012345678 · +201012345678 · 201012345678 ·
+ * 00201012345678 · 002001012345678 · أرقام عربية · فواصل/شرط.
+ * أي حاجة مش موبايل مصري صالح (01[0125] + 8 أرقام) بترجع '' بدل ما
+ * تتخزن كأنها هوية — الرقم الغلط أخطر من الرقم الناقص.
+ */
 export function normalizePhone(p?: string): string {
-  const d = String(p || '').replace(/\D/g, '');
-  if (d.length === 11 && d.startsWith('0')) return d;
-  if (d.length === 12 && d.startsWith('20')) return `0${d.slice(2)}`;
-  if (d.length === 10 && d.startsWith('1')) return `0${d}`;
-  return d || '';
+  let d = toLatinDigits(p || '').replace(/\D/g, '');
+  if (d.startsWith('0020')) d = d.slice(4);
+  else if (d.length === 12 && d.startsWith('20')) d = d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^1[0125]\d{8}$/.test(d) ? `0${d}` : '';
+}
+
+/**
+ * أرقام placeholder اللي الاستيراد القديم كان بيخترعها (0100000xxxx و
+ * 01000000000 للمدرسين). دي مش هوية وماينفعش تطابق طالبين ببعض أبداً.
+ */
+export function isPlaceholderPhone(p?: string): boolean {
+  const d = normalizePhone(p);
+  return /^0100000\d{4}$/.test(d);
+}
+
+/** رقم صالح للاستخدام كهوية (مش فاضي ومش placeholder مخترع). */
+export function identityPhone(p?: string): string {
+  const d = normalizePhone(p);
+  return d && !isPlaceholderPhone(d) ? d : '';
 }

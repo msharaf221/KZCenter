@@ -79,6 +79,7 @@ async function seedInstallment(o: Partial<Installment> & { studentId: string; gr
 }
 
 beforeEach(async () => {
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
   await clearAll();
   setSettingsCache({ ...DEFAULT_SETTINGS_VALUES });
 });

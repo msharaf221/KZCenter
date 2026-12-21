@@ -150,11 +150,12 @@ describe('financial read projections and reviewed destructive actions', () => {
     expect(result.error).toContain('المعاينة');
     expect(await readAll('installments')).toEqual(before);
   });
-  it('accepts an unchanged review and preserves gross allocation versus net-refund balance semantics', async () => {
+  it('accepts an unchanged review and refunds reduce installment allocation and balance together', async () => {
     await enrollStudent(studentId, groupId, 100);
     await recordRefund({ studentId, amount: 20, reason: 'Synthetic refund' });
-    expect((await readAll('installments'))[0].paidAmount).toBe(100);
+    expect((await readAll('installments'))[0].paidAmount).toBe(80);
     expect((await getStudentBalance(studentId))?.paid).toBe(80);
+    expect((await getStudentBalance(studentId))?.remaining).toBe(120);
     const review = await reviewWriteOff('all');
     expect((await writeOffDebts('all', 'Synthetic review', { today: review.today, expectedFingerprint: review.fingerprint })).success).toBe(true);
   });

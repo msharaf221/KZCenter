@@ -5,13 +5,17 @@
 import 'fake-indexeddb/auto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SheetImportDialog from '../components/SheetImportDialog';
 import { AppProvider } from '../contexts/AppContext';
 import { dbGetAll, dbClearStore, Student, Enrollment } from '../lib/db';
 import { makeXlsxFile } from './helpers/excel';
+
+vi.mock('../contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'test-admin', username: 'Synthetic', role: 'admin' }, can: () => true }),
+}));
 
 const REAL_FILE = path.resolve(process.cwd(), 'tmp/kidszone.xlsx');
 

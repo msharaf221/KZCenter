@@ -120,7 +120,7 @@ describe('الدورة المالية الكاملة', () => {
   it('دفعة زيادة عن المستحق بتتحول رصيد دائن (فائض)', async () => {
     const { groupId, studentId } = await seedBase();
     await enrollStudent(studentId, groupId);
-    await recordInstallmentPayment({ studentId, groupId, amount: 1000, date: TODAY });
+    await recordInstallmentPayment({ studentId, groupId, amount: 1000, date: TODAY, allowCredit: true });
     const bal = await getStudentBalance(studentId);
     expect(bal?.paid).toBe(1000);
     expect(bal?.owed).toBe(800);
@@ -160,7 +160,7 @@ describe('الدورة المالية الكاملة', () => {
     expect(bal?.paid).toBe(300);
   });
 
-  it('الخروج من المجموعة يلغي الأقساط غير المسددة ويسقط الدين', async () => {
+  it('الخروج من المجموعة يسيب الدين المستحق ولا يحوّل المدفوع لرصيد دائن', async () => {
     const { groupId, studentId } = await seedBase();
     await enrollStudent(studentId, groupId);
     await recordInstallmentPayment({ studentId, groupId, amount: 300, date: TODAY });
@@ -169,11 +169,11 @@ describe('الدورة المالية الكاملة', () => {
     expect(u.success).toBe(true);
 
     const bal = await getStudentBalance(studentId);
-    // القسط غير المسدد (500) يُلغى مع الخروج، والمبلغ المدفوع (300) يبقى كرصيد دائن للطالب
-    expect(bal?.owed).toBe(0);
+    // الفترة الحالية مستحقة: الدين (500) يفضل بعد الخروج والمدفوع مستهلك
+    expect(bal?.owed).toBe(800);
     expect(bal?.paid).toBe(300);
-    expect(bal?.credit).toBe(300);
-    expect(bal?.remaining).toBe(-300);
+    expect(bal?.credit).toBe(0);
+    expect(bal?.remaining).toBe(500);
 
     // الطالب لم يعد في مجموعة
     const s = await dbGetById<Student>('students', studentId);
@@ -433,14 +433,15 @@ describe('سلامة البيانات بعد العمليات', () => {
     expect(s?.totalPaid).toBe(500);
   });
 
-  it('أقساط ملغاة لا تُحتسب في المستحق', async () => {
+  it('القسط المستحق يفضل محتسباً بعد الخروج من المجموعة', async () => {
     const { groupId, studentId } = await seedBase();
     await enrollStudent(studentId, groupId);
     await unenrollStudent(studentId, groupId, 'انسحاب');
 
     const inst = await getStudentInstallments(studentId);
     const active = inst.filter(i => i.status !== 'cancelled');
-    expect(active.length).toBe(0);
+    expect(active.length).toBe(1);
+    expect((await getStudentBalance(studentId))?.remaining).toBe(800);
   });
 
   it('markOverdueInstallments يعلّم المتأخر فقط', async () => {

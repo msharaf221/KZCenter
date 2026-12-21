@@ -16,6 +16,8 @@ import { parseTable } from '../lib/tableImport';
 import { importTableIntoDb, linkOrphans, normalizePhone } from '../lib/tableImportDb';
 import { setSettingsCache, DEFAULT_SETTINGS_VALUES } from '../lib/settings';
 
+const adminActor = { id: 'admin-1', username: 'admin', role: 'admin' as const };
+
 const HEADERS = ['اسم الطالب', 'تليفون', 'المدرس', 'المجموعة', 'المادة', 'السعر'];
 
 async function clearAll() {
@@ -50,7 +52,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
       ['أحمد محمد', '01011111111', 'ولاء', 'ماث 1 السبت من 4/5', 'ماث', ''],
       ['سارة علي', '01022222222', 'ولاء', 'ماث 1 السبت من 4/5', 'ماث', ''],
       ['محمود حسن', '01033333333', 'هاجر', 'قرآن 1 الأحد من 5/6', 'قرآن', ''],
-    ]));
+    ]), { actor: adminActor });
 
     expect(report.teachersCreated).toBe(2);
     expect(report.groupsCreated).toBe(2);
@@ -87,7 +89,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
       ['أحمد', '01011111111', 'ولاء', 'ماث 1', 'ماث', ''],
       ['سارة', '01022222222', 'ولاء', 'إنجليزي 2', 'english', ''],
       ['منى', '01033333333', 'ولاء', 'قرآن 3', 'قرآن', ''],
-    ]));
+    ]), { actor: adminActor });
 
     const teachers = await dbGetAll<Teacher>('teachers');
     expect(teachers).toHaveLength(1);
@@ -98,7 +100,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
     await importTableIntoDb(records([
       ['أحمد محمد', '01011111111', 'ولاء', 'ماث 1', 'ماث', ''],
       ['أحمد محمد', '01011111111', 'هاجر', 'قرآن 1', 'قرآن', ''],
-    ]));
+    ]), { actor: adminActor });
 
     const students = await dbGetAll<Student>('students');
     expect(students).toHaveLength(1);
@@ -116,7 +118,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
     const report = await importTableIntoDb(records([
       ['أحمد', '01011111111', 'ولاء', 'ماث 1', 'ماث', '250'],
       ['سارة', '01022222222', 'ولاء', 'ماث 1', 'ماث', '150'],   // سعر خاص (أخوات مثلاً)
-    ]));
+    ]), { actor: adminActor });
 
     expect(report.priceOverrides).toBe(1);
 
@@ -139,7 +141,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
     await importTableIntoDb(parseTable(
       ['اسم الطالب', 'المدرس', 'المادة', 'اليوم', 'الميعاد'],
       [['أحمد', 'ولاء', 'ماث', 'السبت', '4/5']],
-    ).records);
+    ).records, { actor: adminActor });
 
     const groups = await dbGetAll<Group>('groups');
     expect(groups).toHaveLength(1);
@@ -153,8 +155,8 @@ describe('importTableIntoDb — الربط الكامل', () => {
       ['أحمد', '01011111111', 'ولاء', 'ماث 1', 'ماث', ''],
       ['سارة', '01022222222', 'ولاء', 'ماث 1', 'ماث', ''],
     ];
-    await importTableIntoDb(records(rows));
-    const second = await importTableIntoDb(records(rows));
+    await importTableIntoDb(records(rows), { actor: adminActor });
+    const second = await importTableIntoDb(records(rows), { actor: adminActor });
 
     expect(second.teachersCreated).toBe(0);
     expect(second.groupsCreated).toBe(0);
@@ -178,7 +180,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
     // نفس الرقم بس الاسم مكتوب بشكل مختلف
     const report = await importTableIntoDb(records([
       ['احمد محمد عبد الله', '01011111111', 'ولاء', 'ماث 1', 'ماث', ''],
-    ]));
+    ]), { actor: adminActor });
 
     expect(report.studentsCreated).toBe(0);
     expect(report.studentsMatchedByPhone).toBe(1);
@@ -196,7 +198,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
 
     const report = await importTableIntoDb(records([
       ['أحمد', '01011111111', 'ولاء', 'ماث 1', 'ماث', ''],
-    ]));
+    ]), { actor: adminActor });
 
     expect(report.coursesCreated).toBe(0);
     expect(report.coursesExisting).toBe(1);
@@ -210,7 +212,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
   it('السجل المجهول المادة بياخد السعر الافتراضي وبيتسجّل', async () => {
     const report = await importTableIntoDb(records([
       ['أحمد', '01011111111', 'ولاء', 'مجموعة 4', '', ''],
-    ]), { fallbackPrice: 180 });
+    ]), { actor: adminActor, fallbackPrice: 180 });
 
     expect(report.rowsWithoutSubject).toBe(1);
     const courses = await dbGetAll<Course>('courses');
@@ -222,7 +224,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
   it('بيحترم أسعار المواد المخصّصة', async () => {
     await importTableIntoDb(records([
       ['أحمد', '01011111111', 'ولاء', 'ماث 1', 'ماث', ''],
-    ]), { subjectPrices: { math: 300 } });
+    ]), { actor: adminActor, subjectPrices: { math: 300 } });
 
     const course = (await dbGetAll<Course>('courses')).find(c => c.subjectId === 'math')!;
     expect(course.price).toBe(300);
@@ -233,7 +235,7 @@ describe('importTableIntoDb — الربط الكامل', () => {
     const report = await importTableIntoDb(parseTable(
       ['اسم الطالب', 'المادة'],
       [['أحمد', 'ماث']],
-    ).records);
+    ).records, { actor: adminActor });
 
     expect(report.teachersCreated).toBe(1);
     const teachers = await dbGetAll<Teacher>('teachers');
@@ -262,7 +264,7 @@ describe('linkOrphans', () => {
     };
     await dbAdd('groups', group);
 
-    const result = await linkOrphans();
+    const result = await linkOrphans(adminActor);
 
     expect(result.courses).toBe(1);
     expect(result.groups).toBe(1);

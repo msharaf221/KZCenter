@@ -14,9 +14,10 @@ it('replays scoped/unscoped collections in date order without mutating source sn
   const payments = [payment({ id: 'later', amount: 100, date: '2026-09-02' }), payment({ groupId: 'group-1' }), payment({ id: 'void', amount: 900, voided: true })];
   const before = structuredClone({ installments, payments });
   const result = allocateLedger(installments, payments, '2026-09-24');
-  expect(result.installments.map(row => row.paidAmount)).toEqual([200, 100, 0]);
+  // فائض دفعة المجموعة الأولى (50) يكمل على التانية بدل ما يتحبس
+  expect(result.installments.map(row => row.paidAmount)).toEqual([200, 150, 0]);
   expect(result.payments.map(row => row.id)).toEqual(['p', 'later']);
-  expect(result.payments.map(row => row.installmentIds)).toEqual([['installment-1'], ['other']]);
+  expect(result.payments.map(row => row.installmentIds)).toEqual([['installment-1', 'other'], ['other']]);
   expect({ installments, payments }).toEqual(before);
 });
 it('keeps the intentional legacy-total fallback separate from installment-led view balances', () => {

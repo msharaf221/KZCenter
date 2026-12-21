@@ -4,7 +4,7 @@
  * الأهم هنا: «ماث/math» (250) لازم **ما تتخلطش** بـ«حساب/رياضيات» بالعربي (200)،
  * لأن دي أكتر حاجة ممكن تغلط في الفلوس.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   SUBJECTS,
   DEFAULT_SUBJECT_PRICES,
@@ -15,6 +15,10 @@ import {
   subjectPrice,
   subjectsWithPrices,
 } from '../lib/subjects';
+
+beforeEach(() => {
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
+});
 
 describe('كاتالوج المواد', () => {
   it('فيه المواد الخمسة بأسعارها المعتمدة', () => {

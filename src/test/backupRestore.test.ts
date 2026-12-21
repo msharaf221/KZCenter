@@ -44,7 +44,10 @@ describe('restore application boundary', () => {
   it('rolls back a complete JSON restore on a late IndexedDB put failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const data = JSON.parse(content());
-    data.users = [{ id: 'one', username: 'test-one' }, { id: 'two', username: 'test-two' }];
+    data.users = [
+      { id: 'one', username: 'test-one', role: 'admin', passwordHash: '$2b$10$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+      { id: 'two', username: 'test-two', role: 'teacher', passwordHash: '$2b$10$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+    ];
     const put = IDBObjectStore.prototype.put;
     vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
       if (this.name === 'users' && (value as { id: string }).id === 'two') throw new DOMException('Synthetic failed write', 'AbortError');
@@ -60,7 +63,9 @@ describe('restore application boundary', () => {
     vi.mocked(addAuditEntry).mockImplementationOnce(() => { throw new Error('Synthetic quota'); });
     expect(await restoreBackup('file', content())).toBe(true);
     expect(await readById('students', 'restored')).toBeDefined();
-    expect(notify.warning).toHaveBeenCalledOnce();
+    // One warning for the audit failure, one that the restore was not
+    // published to the cloud.
+    expect(notify.warning).toHaveBeenCalledTimes(2);
   });
   it('shares the operation lock with backup execution, including the native file picker wait', async () => {
     claimBackupOperation('running');

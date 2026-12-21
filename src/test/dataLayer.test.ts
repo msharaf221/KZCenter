@@ -106,9 +106,9 @@ describe('v8 data connection', () => {
 
   it('keeps local/backup/cloud stores consistent and never syncs local credentials', async () => {
     const db = await getDB();
-    expect([...db.objectStoreNames].sort()).toEqual([...BACKUP_STORES, 'settings', 'users', 'sync_outbox'].sort());
+    expect([...db.objectStoreNames].sort()).toEqual([...BACKUP_STORES, 'settings', 'users', 'sync_outbox', 'message_logs', 'message_templates'].sort());
     expect([...CLOUD_TABLES].sort()).toEqual([...BACKUP_STORES, 'settings'].sort());
-    expect(NEVER_SYNC_TABLES).toEqual(['users', 'sync_outbox']);
+    expect(NEVER_SYNC_TABLES).toEqual(['users', 'sync_outbox', 'message_logs', 'message_templates']);
     expect(CLOUD_TABLES).not.toContain('users');
     expect(BACKUP_STORES).not.toContain('sync_outbox');
     expect(CLOUD_TABLES).not.toContain('sync_outbox');

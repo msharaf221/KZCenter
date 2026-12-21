@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { getAllSubjects, getSubjectCategories } from '../../lib/subjects';
 import type { Subject, SubjectId } from '../../domain/subject';
 import { saveSubject, removeSubject } from '../../services/subjectService';
@@ -52,6 +53,10 @@ export default function SubjectsManagementModal({
   onSubjectCreated,
 }: SubjectsManagementModalProps) {
   const { settings, updateSettings } = useApp();
+  const { user, can } = useAuth();
+  // المواد وأسعارها إعدادات: أزرار الإضافة/التعديل/الحذف للمسؤول بس
+  // (والخدمة بتفرض نفس الصلاحية لو اتناديت من أي مسار تاني).
+  const canManageSubjects = can('settings', 'edit');
   const [mode, setMode] = useState<'list' | 'form'>(initialMode === 'add' ? 'form' : 'list');
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -140,7 +145,8 @@ export default function SubjectsManagementModal({
           color: formColor,
           description: formDescription.trim(),
         },
-        settings?.customSubjects || []
+        settings?.customSubjects || [],
+        user,
       );
 
       await updateSettings({ customSubjects: updatedList });
@@ -164,7 +170,7 @@ export default function SubjectsManagementModal({
     if (!deleteCandidate) return;
     try {
       setSaving(true);
-      const updatedList = removeSubject(deleteCandidate.id, settings?.customSubjects || []);
+      const updatedList = removeSubject(deleteCandidate.id, settings?.customSubjects || [], user);
       await updateSettings({ customSubjects: updatedList });
       notify.success(`تم حذف مادة «${deleteCandidate.name}» من القائمة`);
       setDeleteCandidate(null);
@@ -196,6 +202,7 @@ export default function SubjectsManagementModal({
             >
               قائمة المواد ({allSubjects.length})
             </button>
+            {canManageSubjects && (
             <button
               onClick={handleOpenAdd}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium rounded-lg transition-colors ${
@@ -207,9 +214,10 @@ export default function SubjectsManagementModal({
               <Plus size={16} />
               <span>إضافة مادة جديدة</span>
             </button>
+            )}
           </div>
 
-          {mode === 'list' && (
+          {(mode === 'list' || !canManageSubjects) && (
             <div className="relative w-48 sm:w-64">
               <Search size={16} className="absolute right-3 top-2.5 text-gray-400" />
               <input
@@ -230,12 +238,14 @@ export default function SubjectsManagementModal({
               <div className="text-center py-12 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
                 <BookOpen className="mx-auto text-gray-300 mb-2" size={36} />
                 <p className="text-sm font-medium text-gray-600">لا توجد مواد مطابقة للبحث</p>
+                {canManageSubjects && (
                 <button
                   onClick={handleOpenAdd}
                   className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100"
                 >
                   <Plus size={14} /> إضافة مادة جديدة الآن
                 </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[480px] overflow-y-auto pr-1">
@@ -279,6 +289,7 @@ export default function SubjectsManagementModal({
                         </div>
                       </div>
 
+                      {canManageSubjects && (
                       <div className="flex items-center gap-1 shrink-0 mr-2">
                         <button
                           onClick={() => handleOpenEdit(subject)}
@@ -295,6 +306,7 @@ export default function SubjectsManagementModal({
                           <Trash2 size={15} />
                         </button>
                       </div>
+                      )}
                     </div>
                   );
                 })}
@@ -304,7 +316,7 @@ export default function SubjectsManagementModal({
         )}
 
         {/* View Mode: Add / Edit Form */}
-        {mode === 'form' && (
+        {mode === 'form' && canManageSubjects && (
           <form onSubmit={handleSave} className="space-y-4 bg-gray-50/70 p-4 rounded-2xl border border-gray-200">
             <div className="flex items-center justify-between pb-2 border-b border-gray-200">
               <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">

@@ -31,7 +31,15 @@ export async function backupToCloud(): Promise<{ success: boolean; size: number;
     const { error } = await client
       .from('backups')
       .insert({ backup_date: new Date().toISOString(), size_bytes: size, status: 'success', data_snapshot: json });
-    if (error) console.warn('Backups table not found, syncing data directly...');
+    // A failed snapshot insert is a failed cloud backup. Reporting success
+    // because the row sync happened to work would hide that no restorable
+    // snapshot exists.
+    if (error)
+      return {
+        success: false,
+        size,
+        error: `تعذّر حفظ لقطة النسخة الاحتياطية في السحابة: ${error.message || 'خطأ غير معروف'}`,
+      };
     const run = createSyncEngine(
       {
         async read(table) {

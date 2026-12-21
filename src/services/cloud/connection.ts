@@ -10,13 +10,18 @@ export interface ConnectionTestResult {
   readable?: boolean;
 }
 
-/** اختبار اتصال مفصّل: جلسة + قراءة فعلية (بتكشف مشاكل RLS) */
+/**
+ * اختبار اتصال مفصّل على العميل الحالي (بعد إعادة التهيئة عند تغيير
+ * المشروع): جلسة مربوطة بالحساب المتوقع + قراءة فعلية (بتكشف مشاكل RLS).
+ * لو العميل اتغيّر أثناء الاختبار النتيجة بتتلغي بدل نجاح مضلّل على مشروع قديم.
+ */
 export async function testSupabaseConnectionDetailed(): Promise<ConnectionTestResult> {
   const client = getSupabaseClient();
   if (!client) return { ok: false, error: 'Supabase غير مهيأ.' };
 
   const session = await ensureCloudSession(true);
   if (!session.ok) return { ok: false, error: session.error };
+  if (getSupabaseClient() !== client) return { ok: false, error: 'إعدادات السحابة اتغيّرت أثناء الاختبار — أعد الاختبار.' };
 
   try {
     const { error } = await client.from('settings').select('id').limit(1);

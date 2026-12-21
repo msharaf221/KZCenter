@@ -1,4 +1,9 @@
-/** رسالة لولي أمر (سجل مراسلات) */
+/**
+ * @deprecated سجل مراسلات قديم (legacy): الإرسال الآلي وبوابة ولي الأمر
+ * اتشالوا، والجدول ده ما عادش بيتزامن مع السحابة ولا بيتنشئ له صفوف
+ * جديدة. النوع باقي لقراءة البيانات المحلية/النسخ القديمة بس، والتواصل
+ * الحالي روابط wa.me يدوية بيفتحها المستخدم بنفسه.
+ */
 export interface MessageLog {
   id: string;
   studentId?: string;
@@ -17,7 +22,7 @@ export interface MessageLog {
   createdAt: string;
 }
 
-/** قالب رسالة جاهز */
+/** @deprecated قالب رسالة قديم (legacy) — لا يُزامَن ولا يُستخدم في إرسال آلي */
 export interface MessageTemplate {
   id: string;
   name: string;

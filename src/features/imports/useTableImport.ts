@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../contexts/AppContext';
 import { useAuth } from '../../contexts/AuthContext';
-import type { TableImportOptions, TableImportReport } from '../../domain/imports/types';
+import type { ImportPreview, TableImportOptions, TableImportReport } from '../../domain/imports/types';
 import type { QualityReport } from '../../domain/maintenance/qualityTypes';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { notify } from '../../lib/notifications';
@@ -10,7 +10,7 @@ import { SUBJECTS } from '../../lib/subjects';
 import type { SubjectId } from '../../domain/subject';
 import { repairCatalogData } from '../../services/commands/maintenance';
 import { linkOrphans } from '../../services/imports/linking';
-import { importTableIntoDb } from '../../services/imports/table';
+import { importTableIntoDb, previewTableImport } from '../../services/imports/table';
 import { auditData } from '../../services/maintenance/quality';
 import { readTablePreview } from './readPreview';
 import { useFilePreview } from './useFilePreview';
@@ -31,6 +31,7 @@ export function useTableImport(open: boolean, onDone: () => void) {
   const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
 
   const [report, setReport] = useState<TableImportReport | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
 
   const [quality, setQuality] = useState<QualityReport | null>(null);
 
@@ -67,6 +68,25 @@ export function useTableImport(open: boolean, onDone: () => void) {
   }, [open]);
 
   const { parsed, parsing, fileName, selectFile } = useFilePreview(open, readTablePreview);
+  // معاينة فروق حقيقية من قاعدة البيانات قبل التنفيذ (إنشاء/موجود/غامض/صلاحيات)
+  useEffect(() => {
+    if (!open || !parsed) {
+      setPreview(null);
+      return;
+    }
+    let active = true;
+    previewTableImport(parsed.records, { ...opts, actor: user })
+      .then(result => {
+        if (active) setPreview(result);
+      })
+      .catch(() => {
+        if (active) setPreview(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, parsed, opts, user]);
+
   const handleFile = (file: File | undefined) => {
     if (!file || importing.current) return;
     setReport(null);
@@ -87,13 +107,13 @@ export function useTableImport(open: boolean, onDone: () => void) {
     setProgress({ done: 0, total: 1, label: 'جاري التحضير…' });
     let applied = false;
     try {
-      const result = await importTableIntoDb(parsed.records, opts, (done, total, label) => {
+      const result = await importTableIntoDb(parsed.records, { ...opts, actor: user }, (done, total, label) => {
         if (done % 20 === 0 || done === total) setProgress({ done, total, label });
       });
       applied = true;
       setReport(result);
       // ربط أي كيانات قديمة فضلت من غير مادة
-      await linkOrphans();
+      await linkOrphans(user);
       setProgress({ done: 1, total: 1, label: 'جاري الفحص…' });
       setQuality(await auditData());
       setProgress({ done: 1, total: 1, label: 'تم' });
@@ -114,7 +134,7 @@ export function useTableImport(open: boolean, onDone: () => void) {
       setBusy(false);
     }
     if (applied) announceCompletion();
-  }, [parsed, opts, announceCompletion]);
+  }, [parsed, opts, announceCompletion, user]);
 
   const runAutoFix = useCallback(async () => {
     if (importing.current || !canRepair) return;
@@ -159,6 +179,7 @@ export function useTableImport(open: boolean, onDone: () => void) {
     busy,
     progress,
     report,
+    preview,
     quality,
     fixing,
     prices,

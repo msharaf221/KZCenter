@@ -6,11 +6,12 @@ import { allocateLedger } from '../../domain/ledger/allocation';
 import { debtorRows, storedStudentTotals, studentBalance } from '../../domain/ledger/balance';
 import { billingPolicy } from '../../domain/ledger/policy';
 import type { StudentBalance, StudentLedger } from '../../domain/ledger/types';
+import { requireRule } from '../../domain/errors';
 import { isDeleted } from '../../domain/recordState';
 import { DEFAULT_SETTINGS_VALUES, peekSettings, type BillingPolicy } from '../../lib/settings';
 
 /** Shared scope serializes capacity checks, receipts and balances across financial workflows. */
-export const BILLING_STORES = ['students', 'groups', 'courses', 'enrollments', 'installments', 'payments', 'refunds', 'counters', 'settings'] as const;
+export const BILLING_STORES = ['students', 'groups', 'courses', 'enrollments', 'installments', 'payments', 'refunds', 'counters', 'settings', 'cashbox_sessions'] as const;
 type BillingStore = typeof BILLING_STORES[number];
 interface BillingReads {
   all<S extends BillingStore>(store: S, options?: { includeDeleted?: boolean }): Promise<StoreRecords[S][]>;
@@ -28,6 +29,8 @@ export interface BillingUnit extends BillingReads {
   rebuild(studentId: string): Promise<void>;
   recalculate(studentId: string): Promise<void>;
   syncGroup(groupId: string): Promise<void>;
+  /** يرفض أي حركة مالية بتاريخ يوم درج مقفول — إعادة الفتح الموثقة هي الطريق الوحيد */
+  assertDayOpen(date: string): Promise<void>;
   debtors(): ReturnType<typeof readDebtors>;
 }
 
@@ -75,9 +78,9 @@ export function withBillingTransaction<T>(work: (unit: BillingUnit) => Promise<T
         await unit.put('students', { ...student, totalPaid: totals.paid, totalOwed: totals.owed, updatedAt: new Date().toISOString() });
       },
       async rebuild(id) {
-        const { installments, payments } = await unit.ledger(id);
+        const { installments, payments, refunds } = await unit.ledger(id);
         if (installments.length) {
-          const next = allocateLedger(installments, payments, dayjs().format('YYYY-MM-DD'));
+          const next = allocateLedger(installments, payments, dayjs().format('YYYY-MM-DD'), refunds);
           const oldInstallments = new Map(installments.map(row => [row.id, row]));
           const oldPayments = new Map(payments.map(row => [row.id, row]));
           const now = new Date().toISOString();
@@ -98,6 +101,14 @@ export function withBillingTransaction<T>(work: (unit: BillingUnit) => Promise<T
         const members = (await unit.index('enrollments', 'by-groupId', id)).filter(row => !row.deleted && row.status === 'active');
         const status = members.length >= group.maxStudents ? 'full' : 'open';
         if (group.status !== status) await unit.put('groups', { ...group, status, updatedAt: new Date().toISOString() });
+      },
+      async assertDayOpen(date) {
+        const sessions = await unit.index('cashbox_sessions', 'by-date', date).catch(() => []);
+        const rows = sessions.length ? sessions : (await unit.all('cashbox_sessions')).filter(row => row.date === date);
+        requireRule(
+          !(rows.some(row => row.status === 'closed') && !rows.some(row => row.status === 'open')),
+          `يوم ${date} مقفول في الدرج — أعد فتحه بصلاحية وسبب موثق قبل تسجيل حركة بتاريخه`,
+        );
       },
       debtors: () => readDebtors(unit),
     };

@@ -94,8 +94,9 @@ export const PERMISSIONS: Matrix = {
     teachers: ['view'],
     attendance: ['view', 'create', 'edit', 'export'],
     exams: ['view', 'create', 'edit', 'export'],
+    // تقارير أكاديمية فقط: view/export من غير money، فلا إيرادات ولا
+    // مصروفات ولا ديون. المديونيات فلوس، فمش للمشرف أصلاً.
     reports: ['view', 'export'],
-    debtors: ['view'],
     inventory: ['view'],
   },
 
@@ -168,4 +169,17 @@ export function filterByGroups<T extends { groupId?: string }>(
 /** Runtime validation for persisted sessions; unknown/prototype keys are not roles. */
 export function isUserRole(value: unknown): value is UserRole {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PERMISSIONS, value);
+}
+
+/**
+ * فصل التقارير: `reports:view` بيفتح الصفحة، و`reports:money` (مسؤول/
+ * محاسب بس) بيفتح الأقسام المالية فيها. المشرف بيشوف الأكاديمي فقط.
+ */
+export function canViewFinancialReports(role: UserRole | undefined | null): boolean {
+  return can(role, 'reports', 'money');
+}
+
+/** تصدير التقارير مسموح، لكن الأعمدة المالية محتاجة reports:money */
+export function canExportFinancialReports(role: UserRole | undefined | null): boolean {
+  return can(role, 'reports', 'export') && canViewFinancialReports(role);
 }

@@ -1,4 +1,4 @@
-import type { Gender, StudentStatus, TeacherPayModel, TeacherStatus, UserRole } from './common';
+import type { Gender, PaymentMethod, StudentStatus, TeacherPayModel, TeacherStatus, UserRole } from './common';
 import type { SubjectId } from '../subject';
 
 export interface Student {
@@ -135,6 +135,13 @@ export interface TeacherAdvance {
   amount: number;
   date: string;
   reason?: string;
+  /** طريقة صرف السلفة — النقدي بس بيخرج من الدرج (سلف قديمة بلا طريقة = نقدي) */
+  method?: PaymentMethod;
+  /** سند الصرف في المصروفات اللي خرجت بيه السلفة فعلياً */
+  expenseId?: string;
+  /** المستخدم اللي صرف السلفة */
+  userId?: string;
+  username?: string;
   /** ملاحظات (مثل تتبّع الخصم الجزئي عند ترحيل باقي السلفة) */
   notes?: string;
   /** اتخصمت من أنهي شهر (YYYY-MM) */

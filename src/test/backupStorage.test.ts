@@ -56,25 +56,35 @@ describe('all-or-nothing local restores', () => {
     expect(await readAll('inventory_transactions')).toEqual([{ id: 'legacy', amount: 1 }]);
     expect(await readById('students', 'student-1')).toBeDefined();
     expect(await readAll('users')).toHaveLength(1);
-    await importAllData({ inventory_transactions: [{ id: 'snake-case' }], users: [] });
+    // A users table with no active admin would lock the center out: rejected.
+    await expect(importAllData({ inventory_transactions: [{ id: 'snake-case' }], users: [] })).rejects.toThrow('مسؤول');
+    await importAllData({
+      inventory_transactions: [{ id: 'snake-case' }],
+      users: [{ id: 'restored-admin', username: 'admin', role: 'admin', passwordHash: '$2b$10$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }],
+    });
     expect(await readAll('inventory_transactions')).toEqual([{ id: 'snake-case' }]);
-    expect(await readAll('users')).toEqual([]);
+    expect((await readAll('users')).map(user => user.id)).toEqual(['restored-admin']);
   });
-  it('retains legacy last-row-wins puts and requires core tables only for file-level validation', async () => {
-    await importAllData({ students: [{ id: 'same', name: 'first' }, { id: 'same', name: 'last' }] });
-    expect(await readAll('students')).toEqual([{ id: 'same', name: 'last' }]);
+  it('rejects duplicate ids instead of legacy last-row-wins, and requires core tables only for file-level validation', async () => {
+    await expect(importAllData({ students: [{ id: 'same', name: 'first' }, { id: 'same', name: 'last' }] }))
+      .rejects.toThrow('مكرر');
+    expect((await readAll('students')).map(row => row.id)).toEqual(['student-1']);
     expect(() => planBackupImport({ students: [] }, ['students'], 8, true)).toThrow();
     expect(() => planBackupImport({ students: [], teachers: [], groups: [], courses: [] }, ['students'], 8, true)).not.toThrow();
   });
 });
 
 describe('backup read snapshots', () => {
-  it('exports tombstones and legacy keys while omitting local credentials on request', async () => {
+  it('exports tombstones and legacy keys while omitting local credentials by default', async () => {
     await dbPut('students', payrollStudent({ deleted: true }));
     await dbPut('users', { id: 'synthetic-local-user', passwordHash: 'synthetic-test-hash' });
     const local = await exportAllData() as Record<string, unknown>;
     expect(local.students).toEqual([expect.objectContaining({ deleted: true })]);
-    expect(local.users).toHaveLength(1);
+    // Password hashes never leave the device unless explicitly opted in.
+    expect(local).not.toHaveProperty('users');
+    expect(local.includeUsers).toBe(false);
+    const withUsers = await exportAllData({ includeUsers: true }) as Record<string, unknown>;
+    expect(withUsers.users).toHaveLength(1);
     const cloud = await exportAllData({ includeUsers: false }) as Record<string, unknown>;
     expect(cloud.version).toBe(8);
     expect(cloud.includeUsers).toBe(false);

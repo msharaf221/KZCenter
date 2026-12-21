@@ -13,7 +13,7 @@ import { round2 } from '../lib/money';
 import { notify } from '../lib/notifications';
 import { printTable } from '../lib/printing';
 import { formatCurrency, formatDate, formatDateTime, getContrastColor } from '../lib/utils';
-import { closeCashDay, openCashDay } from '../services/commands/cashbox';
+import { closeCashDay, openCashDay, reopenCashDay } from '../services/commands/cashbox';
 import { loadCashBox, type CashBoxSnapshot } from '../services/queries/cashbox';
 
 /**
@@ -30,11 +30,13 @@ export default function CashBoxPage() {
   const primaryColor = settings?.primaryColor || '#6366f1';
   const currency = settings?.currency;
   const canClose = can('payments', 'create');
+  const canReopen = can('payments', 'delete');
 
   const [selectedDate, setSelectedDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [openingBalance, setOpeningBalance] = useState('0');
   const [countedCash, setCountedCash] = useState('');
   const [notes, setNotes] = useState('');
+  const [reopenReason, setReopenReason] = useState('');
 
   const query = useCallback(() => loadCashBox({ date: selectedDate }), [selectedDate]);
   const { data, loading, error, reload } = usePageResource<CashBoxSnapshot | null>(query, null);
@@ -86,6 +88,23 @@ export default function CashBoxPage() {
     });
   }
 
+  async function handleReopen() {
+    if (!session || !reopenReason.trim()) return;
+    const ok = await confirm({
+      title: 'إعادة فتح اليوم المقفول',
+      message: 'إعادة الفتح هتسمح بتعديل حركات اليوم، وهتتسجل بسببها وأرقام القفل السابق. متأكد؟',
+      confirmLabel: 'نعم، أعد الفتح',
+      danger: true,
+    });
+    if (!ok) return;
+    await task.run(async () => {
+      await reopenCashDay(user, { sessionId: session.id, reason: reopenReason.trim() });
+      notify.success('تمت إعادة فتح اليوم — عدّل الحركات وبعدين اقفله من جديد.');
+      setReopenReason('');
+      await reload();
+    });
+  }
+
   function printClose() {
     if (!totals) return;
     const countedValue = isClosed ? (session?.countedCash ?? 0) : counted;
@@ -93,7 +112,7 @@ export default function CashBoxPage() {
     const rows = [
       { label: 'رصيد أول المدة', amount: session?.openingBalance ?? 0 },
       { label: `تحصيل نقدي (${METHOD_LABEL.cash})`, amount: totals.byMethod.cash },
-      { label: 'استردادات نقدية', amount: -totals.refunds },
+      { label: 'استردادات نقدية', amount: -(totals.cashRefunds ?? totals.refunds) },
       { label: 'مصروفات نقدية', amount: -totals.cashExpenses },
       { label: 'المفروض في الدرج', amount: expected },
       ...(countedValue === null ? [] : [
@@ -104,6 +123,8 @@ export default function CashBoxPage() {
         label: `محصّل ${METHOD_LABEL[method]} (مش في الدرج)`,
         amount: totals.byMethod[method],
       })),
+      { label: 'استردادات غير نقدية (مش من الدرج)', amount: -(totals.nonCashRefunds ?? 0) },
+      { label: 'مصروفات غير نقدية (مش من الدرج)', amount: -(totals.nonCashExpenses ?? 0) },
     ];
     printTable({
       title: 'تقفيل الدرج',
@@ -177,6 +198,32 @@ export default function CashBoxPage() {
                   </button>
                 )}
               </div>
+              {isClosed && canReopen && (
+                <div className="mt-4 flex flex-wrap items-end gap-3 bg-white rounded-xl border border-emerald-100 p-3">
+                  <div className="flex-1 min-w-56">
+                    <label htmlFor="reopen-reason" className="block text-xs font-semibold text-gray-600 mb-1">سبب إعادة فتح اليوم المقفول (موثق)</label>
+                    <input
+                      id="reopen-reason"
+                      type="text"
+                      value={reopenReason}
+                      onChange={event => setReopenReason(event.target.value)}
+                      placeholder="مثال: دفعة اتسجلت بطريقة غلط"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { void handleReopen(); }}
+                    disabled={task.pending || !reopenReason.trim()}
+                    className="px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
+                  >
+                    إعادة فتح اليوم
+                  </button>
+                </div>
+              )}
+              {isClosed && !canReopen && (
+                <p className="mt-3 text-xs text-gray-500">اليوم مقفول: حركاته ما تتعدلش إلا بإعادة فتح موثقة بصلاحية أعلى.</p>
+              )}
 
               {!session && canClose && (
                 <div className="mt-4 flex flex-wrap items-end gap-3 bg-white rounded-xl border border-amber-100 p-3">
@@ -211,7 +258,7 @@ export default function CashBoxPage() {
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <p className="text-xs font-semibold text-gray-500">المفروض في الدرج</p>
                 <p className="mt-2 text-3xl font-black text-gray-900">{formatCurrency(expected, currency)}</p>
-                <p className="mt-1 text-[11px] text-gray-500">رصيد أول المدة + الكاش − الاسترداد − المصروف النقدي</p>
+                <p className="mt-1 text-[11px] text-gray-500">رصيد أول المدة + الكاش − الاسترداد النقدي − المصروف النقدي</p>
               </div>
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <label htmlFor="counted-cash" className="text-xs font-semibold text-gray-500">المعدود فعلياً</label>
@@ -263,7 +310,7 @@ export default function CashBoxPage() {
                   </tbody>
                 </table>
                 <p className="mt-2 text-[11px] text-gray-500">
-                  استردادات: {formatCurrency(totals.refunds, currency)} · مصروفات: {formatCurrency(totals.expenses, currency)} (منها كاش {formatCurrency(totals.cashExpenses, currency)})
+                  استردادات: {formatCurrency(totals.refunds, currency)} (منها كاش {formatCurrency(totals.cashRefunds ?? totals.refunds, currency)}) · مصروفات: {formatCurrency(totals.expenses, currency)} (منها كاش {formatCurrency(totals.cashExpenses, currency)}) · صافي محصّل اليوم: {formatCurrency(totals.netCollected ?? totals.collected - totals.refunds, currency)}
                 </p>
               </div>
 

@@ -9,12 +9,14 @@ import Modal from '../components/ui/Modal';
 import Pagination from '../components/ui/Pagination';
 import { useApp } from '../contexts/AppContext';
 import { useAuth } from '../contexts/AuthContext';
-import type { Expense, Teacher } from '../domain/models';
+import type { Expense, PaymentMethod, Teacher } from '../domain/models';
 import { useCommandTask } from '../hooks/useCommandTask';
 import { usePageResource } from '../hooks/usePageResource';
+import { METHOD_LABEL, METHOD_ORDER } from '../lib/cashbox';
 import { notify } from '../lib/notifications';
 import { formatCurrency, formatDate, getContrastColor } from '../lib/utils';
 import { deleteExpense, saveExpense } from '../services/commands/expenses';
+import { addTeacherAdvance } from '../services/payroll/advances';
 import { loadExpensesList } from '../services/queries/expenses';
 import { loadTeachersList } from '../services/queries/teachers';
 
@@ -33,11 +35,20 @@ export default function PayrollPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    kind: 'salary' | 'advance';
+    teacherId: string;
+    amount: number;
+    description: string;
+    date: string;
+    method: PaymentMethod;
+  }>({
+    kind: 'salary',
     teacherId: '',
-    amount: 0, 
+    amount: 0,
     description: 'راتب شهر ' + dayjs().format('MM-YYYY'),
     date: dayjs().format('YYYY-MM-DD'),
+    method: 'cash',
   });
 
   const query = useCallback(() => loadExpensesList({ page, pageSize: PAGE_SIZE, search, categoryFilter: 'salaries' }), [page, search]);
@@ -55,14 +66,14 @@ export default function PayrollPage() {
 
   function openAdd() {
     setEditing(null);
-    setForm({ teacherId: '', amount: 0, description: 'راتب شهر ' + dayjs().format('MM-YYYY'), date: dayjs().format('YYYY-MM-DD') });
+    setForm({ kind: 'salary', teacherId: '', amount: 0, description: 'راتب شهر ' + dayjs().format('MM-YYYY'), date: dayjs().format('YYYY-MM-DD'), method: 'cash' });
     setShowModal(true);
   }
-  
+
   function openEdit(e: Expense) {
-    if (e.payrollId) { notify.error('هذا الراتب مسجل بالنظام القديم ولا يمكن تعديله'); return; }
+    if (e.payrollId || e.advanceId) { notify.error('هذا السند مرتبط بكشف راتب أو سلفة ولا يمكن تعديله يدوياً'); return; }
     setEditing(e);
-    setForm({ teacherId: e.teacherId || '', amount: e.amount, description: e.description, date: e.date });
+    setForm({ kind: 'salary', teacherId: e.teacherId || '', amount: e.amount, description: e.description, date: e.date, method: e.method || 'cash' });
     setShowModal(true);
   }
 
@@ -71,9 +82,28 @@ export default function PayrollPage() {
       notify.error('المبلغ غير صحيح');
       return;
     }
+    if (!editing && form.kind === 'advance' && !form.teacherId) {
+      notify.error('اختر المدرس صاحب السلفة');
+      return;
+    }
     await task.run(async () => {
-      await saveExpense(user, { category: 'salaries', amount: form.amount, description: form.description, date: form.date, teacherId: form.teacherId || undefined }, editing?.id);
-      notify.success(editing ? 'تم تحديث الدفعة' : 'تم صرف الراتب');
+      if (!editing && form.kind === 'advance') {
+        // السلفة بتخرج بسند صرف مرتبط وطريقة صرف، وبتتخصم من كشف الشهر
+        const result = await addTeacherAdvance({
+          teacherId: form.teacherId,
+          amount: form.amount,
+          date: form.date,
+          reason: form.description,
+          method: form.method,
+          userId: user?.id,
+          username: user?.username,
+        });
+        if (!result.success) throw new Error(result.error || 'تعذّر صرف السلفة');
+        notify.success('تم صرف السلفة');
+      } else {
+        await saveExpense(user, { category: 'salaries', amount: form.amount, description: form.description, date: form.date, teacherId: form.teacherId || undefined, method: form.method }, editing?.id);
+        notify.success(editing ? 'تم تحديث الدفعة' : 'تم صرف الراتب');
+      }
       setShowModal(false);
       await load();
     });
@@ -110,15 +140,16 @@ export default function PayrollPage() {
                   <th className="px-4 py-3">التاريخ</th>
                   <th className="px-4 py-3">المدرس/الموظف</th>
                   <th className="px-4 py-3">المبلغ</th>
+                  <th className="px-4 py-3">طريقة الصرف</th>
                   <th className="px-4 py-3">البيان</th>
                   <th className="px-4 py-3">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {loading && expenses.length === 0 ? (
-                  <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">جاري التحميل...</td></tr>
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">جاري التحميل...</td></tr>
                 ) : expenses.length === 0 ? (
-                  <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">لا يوجد رواتب مسجلة{search ? ' مطابقة للبحث' : ''}</td></tr>
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">لا يوجد رواتب مسجلة{search ? ' مطابقة للبحث' : ''}</td></tr>
                 ) : (
                   expenses.map(e => (
                     <tr key={e.id} className="hover:bg-gray-50/70 transition-colors">
@@ -131,15 +162,16 @@ export default function PayrollPage() {
                         ) : <span className="text-gray-400">—</span>}
                       </td>
                       <td className="px-4 py-3 font-bold text-gray-900 whitespace-nowrap">{formatCurrency(e.amount, settings?.currency)}</td>
+                      <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{METHOD_LABEL[e.method || 'cash']}</td>
                       <td className="px-4 py-3 text-gray-600 max-w-xs truncate" title={e.description}>{e.description}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1">
-                          {canWrite && !e.payrollId && (
+                          {canWrite && !e.payrollId && !e.advanceId && (
                             <button onClick={() => openEdit(e)} className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="تعديل">
                               <Edit2 size={16} />
                             </button>
                           )}
-                          {canDelete && (
+                          {canDelete && !e.payrollId && !e.advanceId && (
                             <button onClick={() => setDeleteId(e.id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="حذف">
                               <Trash2 size={16} />
                             </button>
@@ -160,10 +192,20 @@ export default function PayrollPage() {
         </div>
       </div>
 
-      <Modal isOpen={showModal} onClose={() => { if (!task.pending) setShowModal(false); }} title={editing ? 'تعديل دفعة' : 'صرف راتب جديد'}>
+      <Modal isOpen={showModal} onClose={() => { if (!task.pending) setShowModal(false); }} title={editing ? 'تعديل دفعة' : form.kind === 'advance' ? 'صرف سلفة جديدة' : 'صرف راتب جديد'}>
         <div className="space-y-4">
+          {!editing && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">النوع</label>
+              <select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as 'salary' | 'advance' })}
+                className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500 bg-white">
+                <option value="salary">راتب</option>
+                <option value="advance">سلفة (تتخصم من كشف الشهر)</option>
+              </select>
+            </div>
+          )}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">المدرس / الموظف (اختياري)</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">المدرس / الموظف{form.kind === 'advance' && !editing ? '' : ' (اختياري)'}</label>
             <select value={form.teacherId} onChange={e => setForm({ ...form, teacherId: e.target.value })}
               className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500 bg-white">
               <option value="">بدون تحديد</option>
@@ -181,6 +223,14 @@ export default function PayrollPage() {
               <input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500" />
             </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">طريقة الصرف</label>
+            <select value={form.method} onChange={e => setForm({ ...form, method: e.target.value as PaymentMethod })}
+              className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500 bg-white">
+              {METHOD_ORDER.map(method => <option key={method} value={method}>{METHOD_LABEL[method]}</option>)}
+            </select>
+            <p className="text-xs text-gray-400 mt-1">النقدي بس بيخرج من الدرج؛ المحفظة والتحويل بيظهروا منفصلين في تقفيل اليوم.</p>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">البيان / الوصف</label>

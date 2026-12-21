@@ -48,9 +48,13 @@ export async function saveExam(actor: Actor, draft: ExamDraft, id?: string): Pro
 
 export async function deleteExam(actor: Actor, id: string): Promise<void> {
   requirePermission(actor, 'exams', 'delete');
-  await writeTransaction(['exams'], async tx => {
+  await writeTransaction(['exams', 'groups'], async tx => {
     const store = tx.objectStore('exams');
     const row = requireLive(await store.get(id), 'الاختبار غير موجود');
+    requireGroupAccess(
+      actor,
+      requireLive(await tx.objectStore('groups').get(row.groupId), 'المجموعة غير موجودة'),
+    );
     const now = new Date().toISOString();
     const deleted = { ...row, deleted: true, deletedAt: now, deletedBy: actor.id, updatedAt: now };
     await store.put(deleted);

@@ -3,15 +3,18 @@ import type { User, UserRole } from '../domain/models';
 import { useAsyncResource } from '../hooks/useAsyncResource';
 import { notify } from '../lib/notifications';
 import { can as canDo, type Action, type Entity } from '../lib/permissions';
-import { addAuditEntry, isSessionExpired } from '../lib/security';
+import { addAuditEntry } from '../lib/security';
 import { authenticateUser, initializeAuthentication } from '../services/auth/authentication';
 import {
   clearLocalSession,
+  isLocalSessionExpired,
   resolveLocalSession,
   saveLocalSession,
   toSessionUser,
+  touchLocalSession,
   type SessionUser,
 } from '../services/auth/session';
+import { startBackupSchedulerIfEnabled } from '../services/backup/scheduler';
 import { changeOwnPassword, createUser, listUsers, removeUser, resetUserPassword } from '../services/auth/users';
 import { requirePermission } from '../services/commands/access';
 
@@ -72,6 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           else clearLocalSession();
         }
         await refreshUsers();
+        // A saved enabled backup schedule resumes on boot; the user does
+        // not need to re-open backup settings after every restart.
+        if (active) startBackupSchedulerIfEnabled();
       })
       .catch(error => console.error('initApp error:', error))
       .finally(() => {
@@ -92,13 +98,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user) return;
+    // Idle (30m) + absolute (8h) session caps; real activity refreshes the
+    // idle clock only, never the absolute one.
+    let lastTouch = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch < 30_000) return;
+      lastTouch = now;
+      touchLocalSession();
+    };
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
     const timer = setInterval(() => {
-      if (isSessionExpired()) {
+      if (isLocalSessionExpired()) {
         notify.warning('انتهت صلاحية الجلسة. يرجى تسجيل الدخول مرة أخرى.');
         logout();
       }
     }, 60000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
   }, [user, logout]);
 
   async function login(username: string, password: string) {

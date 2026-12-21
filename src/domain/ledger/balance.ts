@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { computeBalance, creditOf, installmentState, isCountedPayment, summarize, type Installment } from '../../lib/billing';
 import type { Course, Group, Student } from '../models';
+import { allocateLedger } from './allocation';
 import type { DebtorRow, GroupBalance, LedgerSnapshot, StudentBalance, StudentLedger } from './types';
 
 export function orderedInstallments(items: Installment[], today: string): Installment[] {
@@ -11,7 +12,10 @@ export function orderedInstallments(items: Installment[], today: string): Instal
 
 /** Presentation is installment-led, including the historic no-installments behavior. */
 export function studentBalance(student: Student, ledger: StudentLedger, groups: Group[], courses: Course[], today: string): StudentBalance {
-  const installments = orderedInstallments(ledger.installments, today);
+  // التخصيص يتحسب من الدفعات والاستردادات نفسها، مش من paidAmount المخزن:
+  // نموذج واحد لرصيد المجموعة ورصيد الطالب، حتى لو البيانات القديمة مش متزامنة.
+  const allocated = allocateLedger(ledger.installments, ledger.payments, today, ledger.refunds).installments;
+  const installments = orderedInstallments(allocated, today);
   const payments = ledger.payments.filter(row => !row.deleted);
   const refunds = ledger.refunds.filter(row => !row.deleted);
   const overall = computeBalance({ installments, payments, refunds });

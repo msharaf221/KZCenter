@@ -45,6 +45,8 @@ export function emptyDashboardData() {
     renewals: [] as RenewalCandidate[],
     absenceAlerts: [] as AbsenceAlert[],
     todayAttendance: { present: 0, absent: 0, late: 0, excused: 0, recordedGroups: 0 },
+    /** صافي محصّل النهاردة على مستوى المركز كله: كل الدفعات المحسوبة ناقص استردادات اليوم */
+    collectedTodayNet: 0,
   };
 }
 
@@ -97,7 +99,10 @@ export async function loadDashboardData({
         .sort((a, b) => a.startTime.localeCompare(b.startTime));
       const collectedToday = payments
         .filter(p => isCountedPayment(p) && p.date === todayDate && p.groupId === g.id)
-        .reduce((sum, p) => sum + (p.amount || 0), 0);
+        .reduce((sum, p) => sum + (p.amount || 0), 0)
+        - refunds
+          .filter(r => !r.deleted && r.date === todayDate && r.groupId === g.id)
+          .reduce((sum, r) => sum + (r.amount || 0), 0);
       return {
         ...g,
         courseName: courses.find(c => c.id === g.courseId)?.name || 'غير محدد',
@@ -110,6 +115,12 @@ export async function loadDashboardData({
     })
     .sort((a, b) => (a.slot?.startTime || '').localeCompare(b.slot?.startTime || ''));
   data.todayGroups = todayG;
+  data.collectedTodayNet = Math.round((
+    payments.filter(p => isCountedPayment(p) && p.date === todayDate)
+      .reduce((sum, p) => sum + (p.amount || 0), 0)
+    - refunds.filter(r => !r.deleted && r.date === todayDate)
+      .reduce((sum, r) => sum + (r.amount || 0), 0)
+  ) * 100) / 100;
 
   // Recent students
   const sorted = [...students]

@@ -1,7 +1,8 @@
 import type { Subject } from '../subject';
 import { matchSubject } from '../../lib/subjects';
 import { extractGroupName, isPlaceholderHeader, parseDays, parseTimeRange } from './matrixHeaders';
-import { extractPhone, foldArabic, normalize } from './normalization';
+import { foldedName, incomingIdentityKey } from './identity';
+import { extractPhone, neutralizeFormulaText, normalize } from './normalization';
 import type { ParsedGroup, SheetParseResult, StudentMeta } from './types';
 
 /**
@@ -47,12 +48,26 @@ export function parseSheetRows(sheets: { name: string; rows: string[][] }[]): Sh
   const groups: ParsedGroup[] = [];
   const teachers: string[] = [];
   const seenStudents = new Map<string, number>();
-  /** الاسم الموحّد ← بيانات الطالب (اسم + تليفون) */
+  /** مفتاح الهوية (اسم+رقم) ← بيانات الطالب. نفس الاسم برقمين = شخصين محتملين، مش واحد. */
   const studentMeta = new Map<string, StudentMeta>();
-  /** أسماء ظهرت بأكتر من تليفون → محتمل أشخاص مختلفين */
-  const conflictingPhones = new Set<string>();
+  /** الاسم الموحّد ← الأرقام اللي ظهر بيها */
+  const phonesByName = new Map<string, Set<string>>();
   let totalSlots = 0;
   let skippedColumns = 0;
+
+  const registerMeta = (meta: StudentMeta) => {
+    const nameKey = foldedName(meta.name);
+    if (meta.phone) {
+      const phones = phonesByName.get(nameKey) || new Set<string>();
+      phones.add(meta.phone);
+      phonesByName.set(nameKey, phones);
+      // نسخة من غير رقم اتسجلت قبل كده لنفس الاسم: الرقم بيكمّلها لو هو الرقم الوحيد
+      const bareKey = incomingIdentityKey({ name: meta.name });
+      if (studentMeta.has(bareKey) && phones.size === 1) studentMeta.delete(bareKey);
+    }
+    const key = incomingIdentityKey({ name: meta.name, anyPhone: meta.phone });
+    if (!studentMeta.has(key)) studentMeta.set(key, meta);
+  };
 
   for (const sheet of sheets) {
     const rows = sheet.rows;
@@ -61,38 +76,30 @@ export function parseSheetRows(sheets: { name: string; rows: string[][] }[]): Sh
       continue;
     }
 
-    const teacherName = normalize(sheet.name);
+    const teacherName = neutralizeFormulaText(normalize(sheet.name));
     const header = (rows[0] || []).map(normalize);
     let teacherHasStudents = false;
 
     for (let c = 0; c < header.length; c++) {
-      const students: string[] = [];
+      const refs: StudentMeta[] = [];
       for (let r = 1; r < rows.length; r++) {
         const v = normalize((rows[r] || [])[c]);
         if (!v) continue;
-        const { phone, name } = extractPhone(v);
-        // القائمة بتعرض الاسم بس (من غير رقم التليفون) — الرقم بيتستخدم في المطابقة
-        students.push(name);
-
-        const key = foldArabic(normalize(name));
-        const prev = studentMeta.get(key);
-        if (prev && phone && prev.phone && prev.phone !== phone) {
-          conflictingPhones.add(name);
-        } else if (!prev) {
-          studentMeta.set(key, { name, phone, raw: v });
-        } else if (prev && !prev.phone && phone) {
-          studentMeta.set(key, { name, phone, raw: v });
-        }
+        const extracted = extractPhone(v);
+        const name = neutralizeFormulaText(extracted.name);
+        if (!name) continue;
+        refs.push({ name, phone: extracted.phone, raw: v });
       }
 
       // عمود من غير طلاب = placeholder أو مجموعة لسه فاضية → نتخطاه
-      if (students.length === 0) {
+      // (وطلابه ما بيتسجلوش في studentMeta أصلاً)
+      if (refs.length === 0) {
         skippedColumns++;
         continue;
       }
       if (isPlaceholderHeader(header[c])) {
         skippedColumns++;
-        warnings.push(`«${teacherName}»: العمود «${header[c]}» شكله placeholder وفيه ${students.length} طالب — اتخطى`);
+        warnings.push(`«${teacherName}»: العمود «${header[c]}» شكله placeholder وفيه ${refs.length} طالب — اتخطى`);
         continue;
       }
 
@@ -101,20 +108,25 @@ export function parseSheetRows(sheets: { name: string; rows: string[][] }[]): Sh
       if (days.keys.length === 0) warnings.push(`«${teacherName}»: مفيش يوم واضح في «${header[c]}»`);
       if (!time) warnings.push(`«${teacherName}»: مفيش ميعاد واضح في «${header[c]}»`);
 
+      for (const ref of refs) registerMeta(ref);
       groups.push({
         teacherName,
         rawHeader: header[c],
-        name: extractGroupName({ rawHeader: header[c], teacherName, days, time }),
+        name: neutralizeFormulaText(extractGroupName({ rawHeader: header[c], teacherName, days, time })),
         days: days.keys,
         dayLabels: days.labels,
         startTime: time?.start || '',
         endTime: time?.end || '',
         timeLabel: time?.label || '',
-        students,
+        students: refs.map(ref => ref.name),
+        studentRefs: refs,
       });
 
-      totalSlots += students.length;
-      for (const s of students) seenStudents.set(s, (seenStudents.get(s) || 0) + 1);
+      totalSlots += refs.length;
+      for (const ref of refs) {
+        const key = incomingIdentityKey({ name: ref.name, anyPhone: ref.phone });
+        seenStudents.set(key, (seenStudents.get(key) || 0) + 1);
+      }
       teacherHasStudents = true;
     }
 
@@ -123,12 +135,16 @@ export function parseSheetRows(sheets: { name: string; rows: string[][] }[]): Sh
 
   disambiguateGroups(groups);
 
+  const duplicateNames = [...studentMeta.values()]
+    .filter(meta => (phonesByName.get(foldedName(meta.name))?.size || 0) > 1)
+    .map(meta => meta.name);
+
   return {
     teachers,
     groups,
-    uniqueStudents: [...seenStudents.keys()],
+    uniqueStudents: [...studentMeta.values()].map(meta => meta.name),
     studentMeta: [...studentMeta.values()],
-    duplicateNames: [...conflictingPhones],
+    duplicateNames: [...new Set(duplicateNames)],
     totalSlots,
     multiGroupStudents: [...seenStudents.values()].filter(n => n > 1).length,
     skippedColumns,

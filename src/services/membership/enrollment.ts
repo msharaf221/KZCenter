@@ -3,7 +3,8 @@ import { requireRule } from '../../domain/errors';
 import { validateEnrollmentInput } from '../../domain/ledger/validation';
 import type { EnrollOptions } from '../../domain/membership/types';
 import type { Enrollment, Payment } from '../../domain/models';
-import { buildMonthlyPlan, installmentRemaining, proratedFirstPeriod, resolveSessionsPerMonth, type Installment, type InstallmentStatus } from '../../lib/billing';
+import { settleInstallmentsOnExit } from '../../domain/ledger/transfer';
+import { buildMonthlyPlan, proratedFirstPeriod, resolveSessionsPerMonth, type Installment, type InstallmentStatus } from '../../lib/billing';
 import { generateId } from '../../lib/ids';
 import type { BillingUnit } from '../billing/unitOfWork';
 import { calculateEffectivePrice } from '../pricingService';
@@ -28,8 +29,9 @@ export async function enrollInUnit(unit: BillingUnit, studentId: string, groupId
 
   requireRule(student, 'الطالب غير موجود');
   requireRule(group, 'المجموعة غير موجودة');
+  requireRule(student.status !== 'ended', 'الطالب منتهي — فعّله الأول قبل التسجيل');
   requireRule(group.status !== 'ended', 'المجموعة منتهية');
-  requireRule(group.status !== 'full', 'المجموعة مكتملة');
+  // حالة full المخزنة ممكن تبقى قديمة بعد رفع السعة؛ العدد الفعلي تحت هو المرجع
 
   // 2. Check if already enrolled
   const existingEnrollments = await unit.index('enrollments', 'by-studentGroup', [studentId, groupId]);
@@ -82,6 +84,9 @@ export async function enrollInUnit(unit: BillingUnit, studentId: string, groupId
     courseSessionsPerMonth: course?.sessionsPerMonth,
     settingSessionsPerMonth: policy.sessionsPerMonth,
   });
+  requireRule(!startSession || startSession <= sessionsPerMonth,
+    `رقم الحصة (${startSession}) أكبر من حصص الشهر (${sessionsPerMonth})`);
+  if (initialPayment && initialPayment > 0) await unit.assertDayOpen(dayjs().format('YYYY-MM-DD'));
 
   // النظام شهر بشهر: التسجيل بيفتح شهر واحد بس، والشهر اللي بعده بالتجديد
   const plan = buildMonthlyPlan({
@@ -162,18 +167,42 @@ export async function enrollInUnit(unit: BillingUnit, studentId: string, groupId
 }
 
 /**
- * Keep paid history; cancel only unpaid installments, as the withdrawal policy always did.
+ * سياسة الخروج من مجموعة، صريحة:
+ * - الفترة الحالية والفترات المنتهية (المستحقة) تفضل كاملة بمبلغها —
+ *   الدين المستحق ما بيختفيش بالخروج، والمدفوع المستهلك يفضل مستهلكاً.
+ * - الفترات المستقبلية غير المستهلكة تتلغي، ومدفوعها يعاد تخصيصه على
+ *   أقساط مجموعات تانية أو يظهر رصيداً دائناً — ما يفضلش محبوساً.
  * Composite removals may also clean legacy links without an active enrollment.
  */
-export async function detachInUnit(unit: BillingUnit, studentId: string, groupId: string, reason = 'إزالة يدوية', options: { allowLegacy?: boolean; recalculate?: boolean } = {}): Promise<void> {
+export async function detachInUnit(unit: BillingUnit, studentId: string, groupId: string, reason = 'إزالة يدوية', options: {
+    allowLegacy?: boolean;
+    recalculate?: boolean;
+    /** حذف كيان كامل (طالب/مجموعة) يلغي غير المسدد؛ الخروج العادي يسيب المستحق */
+    removeEntity?: boolean;
+  } = {}): Promise<void> {
   const enrollments = await unit.index('enrollments', 'by-studentGroup', [studentId, groupId]);
   const active = enrollments.filter(row => row.status === 'active');
   requireRule(options.allowLegacy || active.length > 0, 'الطالب غير مسجل في هذه المجموعة');
   const now = new Date().toISOString();
   for (const row of active) await unit.put('enrollments', { ...row, status: 'dropped', droppedAt: now, dropReason: reason, updatedAt: now });
   const installments = await unit.index('installments', 'by-studentGroup', [studentId, groupId]);
-  for (const row of installments) if (row.status !== 'cancelled' && installmentRemaining(row) > 0) {
-    await unit.put('installments', { ...row, status: 'cancelled', notes: row.notes ? `${row.notes} — ${reason}` : `ملغي: ${reason}`, updatedAt: now });
+  const settlements = settleInstallmentsOnExit(installments, {
+    today: dayjs().format('YYYY-MM-DD'),
+    sessionsPerMonth: 8,
+    prorateCurrent: false,
+  });
+  for (const settlement of settlements) {
+    const row0 = settlement.installment;
+    const cancel = settlement.kind === 'cancel-future'
+      || (options.removeEntity && (row0.amount || 0) - (row0.paidAmount || 0) > 0);
+    if (!cancel) continue;
+    const row = settlement.installment;
+    await unit.put('installments', {
+      ...row,
+      status: 'cancelled',
+      notes: row.notes ? `${row.notes} — ${reason}` : `ملغي: ${reason}`,
+      updatedAt: now,
+    });
   }
   const student = await unit.get('students', studentId);
   if (student) await unit.put('students', { ...student, enrolledGroups: (student.enrolledGroups || []).filter(id => id !== groupId), updatedAt: now });
@@ -182,5 +211,10 @@ export async function detachInUnit(unit: BillingUnit, studentId: string, groupId
     await unit.put('groups', { ...group, studentIds: group.studentIds.filter(id => id !== studentId), updatedAt: now });
     await unit.syncGroup(groupId);
   }
-  if (options.recalculate !== false) await unit.recalculate(studentId);
+  if (options.recalculate !== false) {
+    // حذف كيان: إجماليات بس، من غير ما نعيد ربط دفعات تاريخية بأقساط تانية.
+    // خروج عادي: إعادة تخصيص كاملة فالمدفوع غير المستهلك ما يتحبسش.
+    if (options.removeEntity) await unit.recalculate(studentId);
+    else await unit.rebuild(studentId);
+  }
 }

@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { useAuth } from '../contexts/AuthContext';
+import dayjs from 'dayjs';
 import { carriedEnrollmentPricing } from '../domain/ledger/pricing';
+import { settleInstallmentsOnExit } from '../domain/ledger/transfer';
 import type { Course, Group, Teacher } from '../domain/models';
 import { useAsyncResource } from '../hooks/useAsyncResource';
 import { useCommandTask } from '../hooks/useCommandTask';
@@ -12,6 +14,7 @@ import { getStudentBalance } from '../services/balanceService';
 import { transferGroupStudent } from '../services/commands/studentFinance';
 import { calculateEffectivePrice } from '../services/pricingService';
 import { loadRenewalDialog } from '../services/queries/enrollmentDialogs';
+import { getActiveMemberCounts } from '../services/transferService';
 import SessionPicker from './SessionPicker';
 import Modal from './ui/Modal';
 import ResourceError from './ui/ResourceError';
@@ -55,9 +58,14 @@ function TransferForm({
   const saving = task.pending;
   const [startSession, setStartSession] = useState(1);
 
-  const query = useCallback(async () => ({ balance: await getStudentBalance(studentId), source: await loadRenewalDialog(studentId, fromGroupId) }), [studentId, fromGroupId]);
+  const query = useCallback(async () => ({
+    balance: await getStudentBalance(studentId),
+    source: await loadRenewalDialog(studentId, fromGroupId),
+    memberCounts: await getActiveMemberCounts().catch(() => ({} as Record<string, number>)),
+  }), [studentId, fromGroupId]);
   const { data, loading, error, reload } = useAsyncResource(query, null);
-  const paidInFromGroup = data?.balance?.groups.find(group => group.groupId === fromGroupId)?.paid || 0;
+  const fromBalance = data?.balance?.groups.find(group => group.groupId === fromGroupId);
+  const paidInFromGroup = fromBalance?.paid || 0;
 
   const candidates = useMemo(() => {
     return groups
@@ -68,9 +76,11 @@ function TransferForm({
         group: g,
         course: courses.find(c => c.id === g.courseId),
         teacher: teachers.find(t => t.id === g.teacherId),
-        full: g.studentIds.length >= g.maxStudents,
+        // السعة من التسجيلات النشطة، مش كاش studentIds
+        members: data?.memberCounts[g.id] ?? g.studentIds.length,
+        full: (data?.memberCounts[g.id] ?? g.studentIds.length) >= g.maxStudents,
       }));
-  }, [groups, fromGroupId, fromCourse, sameCourseOnly, courses, teachers]);
+  }, [groups, fromGroupId, fromCourse, sameCourseOnly, courses, teachers, data?.memberCounts]);
 
   const target = candidates.find(c => c.group.id === toGroupId);
   const agreement = data?.source.enrollment;
@@ -88,7 +98,24 @@ function TransferForm({
     settingSessionsPerMonth: settings?.sessionsPerMonth,
   });
   const firstMonth = startSession > 1 ? proratedFirstPeriod(targetPrice, startSession, targetSessions) : targetPrice;
-  const previewLeft = Math.round((firstMonth - paidInFromGroup) * 100) / 100;
+  // تسوية القديمة بنفس منطق التنفيذ: المستهلك والمتأخرات يفضلوا، وغير المستهلك يترحل
+  const fromSessions = resolveSessionsPerMonth({
+    courseSessionsPerMonth: fromCourse?.sessionsPerMonth,
+    settingSessionsPerMonth: settings?.sessionsPerMonth,
+  });
+  const settlements = settleInstallmentsOnExit(fromBalance?.installments || [], {
+    today: dayjs().format('YYYY-MM-DD'),
+    startSession,
+    sessionsPerMonth: fromSessions,
+    joinedAtSession: data?.source.enrollment?.startSession,
+  });
+  const keptOld = settlements.reduce((sum, row) => sum + (
+    row.kind === 'keep' ? row.installment.amount
+      : row.kind === 'prorate-current' ? row.consumedAmount : 0
+  ), 0);
+  const carriedCredit = Math.max(0, Math.round((paidInFromGroup - keptOld) * 100) / 100);
+  const arrearsKept = Math.max(0, Math.round((keptOld - Math.min(paidInFromGroup, keptOld)) * 100) / 100);
+  const previewLeft = Math.round((firstMonth + arrearsKept - carriedCredit) * 100) / 100;
 
   async function handleTransfer() {
     if (loading || error || !data || !toGroupId) return;
@@ -116,6 +143,7 @@ function TransferForm({
           {paidInFromGroup > 0 && (
             <p className="text-xs text-gray-500 mt-1">
               المدفوع في هذه المجموعة: <strong className="text-green-600">{formatCurrency(paidInFromGroup, settings?.currency)}</strong>
+              {' '}— المستهلك والمتأخرات يفضلوا، وغير المستهلك بس بيترحل.
             </p>
           )}
         </div>
@@ -133,9 +161,9 @@ function TransferForm({
           <select value={toGroupId} onChange={e => setToGroupId(e.target.value)}
             className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none bg-white">
             <option value="">اختر المجموعة...</option>
-            {candidates.map(({ group, course, teacher, full }) => (
+            {candidates.map(({ group, course, teacher, members, full }) => (
               <option key={group.id} value={group.id} disabled={full}>
-                {group.name} — {course?.name || 'بدون كورس'} — {teacher?.name || 'بدون مدرس'} ({group.studentIds.length}/{group.maxStudents}){full ? ' — مكتملة' : ''}
+                {group.name} — {course?.name || 'بدون كورس'} — {teacher?.name || 'بدون مدرس'} ({members}/{group.maxStudents}){full ? ' — مكتملة' : ''}
               </option>
             ))}
           </select>
@@ -158,7 +186,10 @@ function TransferForm({
                 المطلوب في المجموعة الجديدة: <strong className="text-gray-800">{formatCurrency(firstMonth, settings?.currency)}</strong>
                 {startSession > 1 && <> ({targetSessions - startSession + 1} حصص من {targetSessions})</>}
               </p>
-              <p>المدفوع هنا وهيتّرحل: <strong className="text-green-600">{formatCurrency(paidInFromGroup, settings?.currency)}</strong></p>
+              <p>المدفوع غير المستهلك وهيتّرحل: <strong className="text-green-600">{formatCurrency(carriedCredit, settings?.currency)}</strong></p>
+              {arrearsKept > 0 && (
+                <p>متأخرات/مستهلك هيفضل مستحقاً على المجموعة القديمة: <strong className="text-red-600">{formatCurrency(arrearsKept, settings?.currency)}</strong></p>
+              )}
               <p>
                 {previewLeft > 0
                   ? <>هيفضل عليه: <strong className="text-red-600">{formatCurrency(previewLeft, settings?.currency)}</strong></>

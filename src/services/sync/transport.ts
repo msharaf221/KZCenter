@@ -4,6 +4,11 @@ import { ensureSessionForClient } from '../cloud/session';
 import { PAGE_SIZE } from './policy';
 import type { CloudReady, SyncRemote, SyncRow } from './ports';
 
+/** رسالة خطأ بكود PostgREST/Postgres عشان تصنيف العابر/الدائم في الـ outbox */
+function formatError(error: { message: string; code?: string }): string {
+  return error.code ? `[${error.code}] ${error.message}` : error.message;
+}
+
 export async function prepareCloud(client = getSupabaseClient()): Promise<CloudReady> {
   if (!getSupabaseConfigured() || !client) {
     return { ok: false, error: 'Supabase غير مهيأ — أدخل الـ URL والـ anon key من الإعدادات → التخزين السحابي.' };
@@ -23,7 +28,7 @@ export async function fetchAllRows(
       .select('*')
       .order('id')
       .range(from, from + PAGE_SIZE - 1);
-    if (error) return { rows, error: error.message };
+    if (error) return { rows, error: formatError(error) };
     if (!data?.length) break;
     rows.push(...(data as SyncRow[]));
     if (data.length < PAGE_SIZE) break;
@@ -42,18 +47,18 @@ export function createCloudTransport(client = getSupabaseClient()): SyncRemote {
     async write(table, rows, onConflict) {
       if (!client) return { error: 'Supabase غير مهيأ' };
       const { error } = await client.from(table).upsert(rows, { onConflict });
-      return error ? { error: error.message } : {};
+      return error ? { error: formatError(error) } : {};
     },
     async remove(table, rowId) {
       if (!client) return { error: 'Supabase غير مهيأ' };
       const { error } = await client.from(table).delete().eq('id', rowId);
-      return error ? { error: error.message } : {};
+      return error ? { error: formatError(error) } : {};
     },
     async removeMany(table, rowIds) {
       if (!client) return { error: 'Supabase غير مهيأ' };
       if (!rowIds.length) return {};
       const { error } = await client.from(table).delete().in('id', rowIds);
-      return error ? { error: error.message } : {};
+      return error ? { error: formatError(error) } : {};
     },
   };
 }

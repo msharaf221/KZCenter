@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { BookOpen, Plus } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { getAllSubjects } from '../../lib/subjects';
 import { getContrastColor } from '../../lib/utils';
 import SubjectsManagementModal from '../../components/subjects/SubjectsManagementModal';
 
 export default function SubjectsSettingsSection({ primaryColor }: { primaryColor: string }) {
   const { settings } = useApp();
+  const { can } = useAuth();
+  const canManageSubjects = can('settings', 'edit');
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'list' | 'add'>('list');
 
@@ -36,6 +39,7 @@ export default function SubjectsSettingsSection({ primaryColor }: { primaryColor
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {canManageSubjects && (
             <button
               type="button"
               onClick={handleOpenAdd}
@@ -44,6 +48,7 @@ export default function SubjectsSettingsSection({ primaryColor }: { primaryColor
               <Plus size={15} />
               <span>إضافة مادة</span>
             </button>
+            )}
             <button
               type="button"
               onClick={handleOpenList}
@@ -61,7 +66,7 @@ export default function SubjectsSettingsSection({ primaryColor }: { primaryColor
           {subjects.map(s => (
             <span
               key={s.id}
-              onClick={handleOpenList}
+              onClick={canManageSubjects ? handleOpenList : undefined}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-800 cursor-pointer transition-colors"
             >
               <span

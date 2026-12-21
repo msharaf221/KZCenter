@@ -21,8 +21,6 @@ export const BACKUP_STORES: StoreName[] = [
   'cashbox_sessions',
   'payroll',
   'teacher_advances',
-  'message_logs',
-  'message_templates',
   'waitlist',
   'audit_logs',
   'counters',
@@ -54,8 +52,6 @@ export const CLOUD_TABLES: TableName[] = [
   'payroll',
   'teacher_advances',
   'cashbox_sessions',
-  'message_templates',
-  'message_logs',
   'waitlist',
   'audit_logs',
   'counters',
@@ -63,4 +59,4 @@ export const CLOUD_TABLES: TableName[] = [
 ];
 
 /** متاجر داخلية ممنوعة من المزامنة (اعتمادات وطابور محلي) */
-export const NEVER_SYNC_TABLES = ['users', 'sync_outbox'] as const;
+export const NEVER_SYNC_TABLES = ['users', 'sync_outbox', 'message_logs', 'message_templates'] as const;

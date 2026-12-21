@@ -1,6 +1,6 @@
 import { readSnapshot } from '../../data/readers';
 import type { CashSession } from '../../domain/models';
-import { computeDayTotals, type DayTotals } from '../../lib/cashbox';
+import { closedSnapshot, computeDayTotals, type DayTotals } from '../../lib/cashbox';
 
 export interface CashBoxSnapshot {
   date: string;
@@ -24,7 +24,9 @@ export async function loadCashBox({ date }: { date: string }): Promise<CashBoxSn
 
   const forDay = cashbox_sessions.filter(session => session.date === date).sort(byOpenOrder);
   const session = forDay.find(row => row.status === 'open') || forDay[forDay.length - 1] || null;
-  const totals = computeDayTotals({
+  // اليوم المقفول يتعرض ويتطبع من لقطة قفله الكاملة، مش من بيانات حية
+  // ممكن تكون اتغيرت بعد القفل — كده الأرقام متسقة حسابياً دايماً.
+  const totals = closedSnapshot(session) ?? computeDayTotals({
     date,
     payments,
     refunds,

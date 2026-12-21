@@ -40,6 +40,8 @@ export interface RecordPaymentOptions {
   collectedByName?: string;
   /** رقم إيصال محدد (لو فاضي بيتحجز رقم تسلسلي تلقائياً) */
   receiptNo?: string;
+  /** تأكيد صريح إن الزيادة عن المتبقي الحالي رصيد دائن مقصود، مش تحصيل مكرر */
+  allowCredit?: boolean;
 }
 
 export async function recordInstallmentPayment(opts: RecordPaymentOptions): Promise<PaymentResult> {
@@ -60,9 +62,33 @@ export async function recordPaymentInUnit(unit: BillingUnit, opts: RecordPayment
   const now = new Date().toISOString();
   const group = opts.groupId ? await unit.get('groups', opts.groupId) : undefined;
   requireRule(!opts.groupId || group, 'المجموعة غير موجودة');
+  await unit.assertDayOpen(date);
+
+  // الرصيد الطازج داخل نفس المعاملة هو المرجع: تجاوزه من غير تأكيد صريح
+  // إنه رصيد دائن = تحصيل مكرر محتمل، فيترفض بالمتبقي الحالي في الرسالة.
+  if ((opts.type || 'subscription') === 'subscription' && !opts.allowCredit) {
+    const fresh = await unit.balance(studentId);
+    const relevant = opts.groupId
+      ? (fresh?.groups.find(g => g.groupId === opts.groupId)?.remaining ?? 0)
+      : Math.max(0, fresh?.remaining ?? 0);
+    if (amount > relevant + 0.001) {
+      return {
+        success: false,
+        error: relevant > 0
+          ? `المبلغ (${amount}) أكبر من المتبقي الحالي (${relevant}) — لو الزيادة رصيد دائن مقصود أكّدها صراحة`
+          : 'لا يوجد مبلغ متبقٍ على الطالب حالياً — التحصيل اتسجل قبل كده، أو أكّد إنه رصيد دائن مقصود',
+        remainingAfter: relevant,
+      };
+    }
+  }
 
   const policy = await unit.policy();
-  const receiptNo = (opts.receiptNo || '').trim() || (await unit.receipt(date, policy.receiptPrefix));
+  const manualReceipt = (opts.receiptNo || '').trim();
+  if (manualReceipt) {
+    const clash = (await unit.all('payments')).some(row => !row.deleted && row.receiptNo === manualReceipt);
+    requireRule(!clash, `رقم الإيصال ${manualReceipt} مستخدم بالفعل`);
+  }
+  const receiptNo = manualReceipt || (await unit.receipt(date, policy.receiptPrefix));
 
   const payment: Payment = {
     id: generateId(),
@@ -117,6 +143,16 @@ export async function voidPayment(opts: {
     const reason = (opts.reason || '').trim();
     if (!reason) return { success: false, error: 'سبب الإلغاء مطلوب' };
 
+    // دفعة عليها استرداد: إلغاؤها فوق الاسترداد يخصم المال مرتين.
+    // الطريق الصحيح استرداد الباقي أو عكس الاسترداد أولاً — لا إلغاء صامت.
+    const linkedRefunds = (await unit.index('refunds', 'by-paymentId', opts.paymentId))
+      .filter(row => !row.deleted);
+    if (linkedRefunds.length > 0) {
+      const total = Math.round(linkedRefunds.reduce((sum, row) => sum + (row.amount || 0), 0) * 100) / 100;
+      return { success: false, error: `الدفعة عليها استرداد مسجل (${total}) — لا يمكن إلغاؤها فوقه حتى لا يُخصم المال مرتين` };
+    }
+    await unit.assertDayOpen(payment.date);
+
     await unit.put('payments', {
       ...payment,
       voided: true,
@@ -147,10 +183,21 @@ export async function recordRefund(opts: {
   username?: string;
 }): Promise<{ success: boolean; error?: string; refund?: Refund }> {
   return billingOperation(async unit => {
-    validateCollection(opts.amount, opts.date ?? dayjs().format('YYYY-MM-DD'), opts.method);
+    const refundDate = opts.date ?? dayjs().format('YYYY-MM-DD');
+    validateCollection(opts.amount, refundDate, opts.method);
+    await unit.assertDayOpen(refundDate);
+    let sourcePayment;
     if (opts.paymentId) {
-      const payment = await unit.get('payments', opts.paymentId);
-      requireRule(payment && payment.studentId === opts.studentId && isCountedPayment(payment), 'الدفعة غير صالحة للاسترداد لهذا الطالب');
+      sourcePayment = await unit.get('payments', opts.paymentId);
+      requireRule(sourcePayment && sourcePayment.studentId === opts.studentId && isCountedPayment(sourcePayment), 'الدفعة غير صالحة للاسترداد لهذا الطالب');
+      // الاسترداد مقيد بالمتبقي القابل للاسترداد من الدفعة نفسها
+      const prior = (await unit.index('refunds', 'by-paymentId', opts.paymentId))
+        .filter(row => !row.deleted)
+        .reduce((sum, row) => sum + (row.amount || 0), 0);
+      const refundable = Math.round(((sourcePayment?.amount || 0) - prior) * 100) / 100;
+      if (opts.amount > refundable + 0.001) {
+        return { success: false, error: `الاسترداد (${opts.amount}) أكبر من المتبقي القابل للاسترداد من الدفعة (${Math.max(0, refundable)})` };
+      }
     }
     if (!(opts.amount > 0)) return { success: false, error: 'المبلغ يجب أن يكون أكبر من صفر' };
 
@@ -172,18 +219,19 @@ export async function recordRefund(opts: {
       id: generateId(),
       studentId: opts.studentId,
       paymentId: opts.paymentId,
-      groupId: opts.groupId,
+      groupId: opts.groupId ?? sourcePayment?.groupId,
       amount: opts.amount,
       reason,
       method: opts.method || 'cash',
-      date: opts.date ?? dayjs().format('YYYY-MM-DD'),
+      date: refundDate,
       userId: opts.userId,
       username: opts.username,
       createdAt: now,
       updatedAt: now,
     };
     await unit.add('refunds', refund);
-    await unit.recalculate(opts.studentId);
+    // إعادة التخصيص: الاسترداد يقلل paidAmount على الأقساط نفسها
+    await unit.rebuild(opts.studentId);
 
     return { success: true, refund };
 
@@ -218,7 +266,9 @@ export async function payStudentRemaining(studentId: string, groupId?: string, d
     const target = groupId ? balance.groups.find(g => g.groupId === groupId) : undefined;
     if (groupId && !target) return { success: false, error: 'لا توجد مستحقات على هذه المجموعة' };
 
-    const remaining = target ? target.remaining : balance.groups.reduce((sum, g) => sum + g.remaining, 0);
+    // الإجمالي الصافي (بعد الاستردادات وبنود الكتب/الأخرى والرصيد الدائن)،
+    // مش مجموع متبقي المجموعات اللي كان بيخفي بنوداً معلقة أو يحبس رصيداً دائناً
+    const remaining = target ? target.remaining : Math.max(0, balance.remaining);
 
     if (remaining <= 0) return { success: false, error: 'لا يوجد مبلغ متبقٍ على الطالب' };
 

@@ -10,6 +10,8 @@ import { commandAudit, requirePermission, type Actor } from './access';
 export type PaymentDraft = Pick<Payment, 'studentId' | 'amount' | 'type' | 'status' | 'date' | 'method' | 'notes'> & {
   courseId?: string;
   collectedBy?: string;
+  /** تأكيد صريح إن الزيادة عن المتبقي رصيد دائن مقصود */
+  allowCredit?: boolean;
 };
 
 export async function createPayment(actor: Actor, draft: PaymentDraft, receiptPrefix?: string): Promise<{ payment: Payment; warning?: string }> {
@@ -32,6 +34,7 @@ export async function createPayment(actor: Actor, draft: PaymentDraft, receiptPr
         courseId: draft.courseId || undefined,
         notes: draft.notes || undefined,
         method: draft.method,
+        allowCredit: draft.allowCredit,
         collectedBy: actor.id,
         collectedByName: draft.collectedBy || actor.username,
       });
@@ -40,6 +43,7 @@ export async function createPayment(actor: Actor, draft: PaymentDraft, receiptPr
     }
 
     requireLive(await unit.get('students', draft.studentId), 'الطالب غير موجود');
+    if (draft.status === 'paid') await unit.assertDayOpen(draft.date);
     const receiptNo =
       draft.status === 'paid'
         ? await unit.receipt(draft.date, receiptPrefix)
@@ -83,6 +87,7 @@ export async function markPendingPaymentPaid(actor: Actor, id: string, receiptPr
     if (current.status === 'paid') { await unit.rebuild(current.studentId); return { payment: current, changed: false }; }
     requireMoney(current.amount, true);
     const date = dayjs().format('YYYY-MM-DD');
+    await unit.assertDayOpen(date);
     const receiptNo =
       current.receiptNo || (await unit.receipt(date, receiptPrefix));
     const payment: Payment = {
