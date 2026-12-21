@@ -1,6 +1,7 @@
 import { matchSubject, normalizeSubjectText } from '../../lib/subjects';
 import { parseDays, parseTimeRange } from './matrixHeaders';
-import { extractPhone, foldArabic, normalize } from './normalization';
+import { incomingIdentityKey } from './identity';
+import { extractPhone, neutralizeFormulaText, normalize } from './normalization';
 import { detectField, looksLikeTable, mapHeaders } from './tableHeaders';
 import type { FieldKey, TableParseResult, TableRecord } from './types';
 
@@ -34,13 +35,15 @@ export function parseRow(row: string[], map: Partial<Record<FieldKey, number>>, 
   if (!rawStudent) return null;
 
   // الاسم والتليفون ممكن يكونوا في نفس الخلية («أحمد محمد 01012345678»)
-  const { name, phone: inlinePhone } = extractPhone(rawStudent);
+  const extracted = extractPhone(rawStudent);
+  const name = neutralizeFormulaText(extracted.name);
+  const inlinePhone = extracted.phone;
   if (!name) return null;
 
-  const groupName = get('groupName');
-  const courseName = get('courseName');
+  const groupName = neutralizeFormulaText(get('groupName'));
+  const courseName = neutralizeFormulaText(get('courseName'));
   const subjectCell = get('subject');
-  const teacherName = get('teacherName');
+  const teacherName = neutralizeFormulaText(get('teacherName'));
 
   // المادة: عمود المادة الأول، وبعدين اسم المجموعة، وبعدين الكورس، وأخيراً المدرس
   const subject =
@@ -73,7 +76,7 @@ export function parseRow(row: string[], map: Partial<Record<FieldKey, number>>, 
     timeLabel: time?.label,
     room: normalize(get('room')) || undefined,
     maxStudents: parseNumber(get('maxStudents')),
-    notes: normalize(get('notes')) || undefined,
+    notes: neutralizeFormulaText(get('notes')) || undefined,
     rowNumber,
   };
 }
@@ -195,7 +198,11 @@ export function parseTable(headers: string[], rows: string[][], startRowNumber =
     warnings.push(`${withoutSubject} صف مش واضح مادته — هياخد السعر الافتراضي وتقدر تربطه بعدين`);
   }
 
-  const uniqueStudents = new Set(records.map(r => foldArabic(r.studentName.toLowerCase()))).size;
+  const uniqueStudents = new Set(
+    records.map(r =>
+      incomingIdentityKey({ name: r.studentName, studentPhone: r.studentPhone, parentPhone: r.parentPhone }),
+    ),
+  ).size;
 
   return {
     records,

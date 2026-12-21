@@ -6,7 +6,7 @@ import { userErrorMessage } from '../domain/errors';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { notify } from '../lib/notifications';
 import { checkPasswordStrength } from '../lib/security';
-import { INITIAL_PASSWORD_STORAGE_KEY } from '../services/bootstrap';
+import { INITIAL_PASSWORD_STORAGE_KEY, regenerateInitialAdminPassword } from '../services/bootstrap';
 import { resetLocalDatabase } from '../services/localRecoveryService';
 
 export default function LoginPage() {
@@ -80,8 +80,8 @@ export default function LoginPage() {
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     if (!password) { notify.error('أدخل كلمة المرور الحالية'); return; }
-    if (!newPassword || newPassword.length < 6) {
-      notify.error('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+    if (!newPassword || newPassword.length < 8) {
+      notify.error('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -107,6 +107,17 @@ export default function LoginPage() {
       notify.error('حدث خطأ أثناء تغيير كلمة المرور');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleRegenerateInitialPassword() {
+    try {
+      const generated = await regenerateInitialAdminPassword();
+      setInitialPassword(generated);
+      setUsername('admin');
+      notify.success('تم توليد كلمة مرور أول تشغيل جديدة. اكتبها في مكان آمن ثم سجّل الدخول.');
+    } catch (err) {
+      notify.error(userErrorMessage(err, 'إعادة توليد كلمة مرور أول تشغيل غير متاحة'));
     }
   }
 
@@ -330,6 +341,18 @@ export default function LoginPage() {
                   <p className="text-xs text-gray-700">المستخدم: <strong>admin</strong></p>
                   <p className="text-xs text-gray-700">كلمة المرور: <strong dir="ltr" className="font-mono">{initialPassword}</strong></p>
                   <p className="text-xs text-amber-700 mt-1">⚠️ اكتبها في مكان آمن؛ هيتطلب تغييرها فور الدخول.</p>
+                </div>
+              )}
+              {!initialPassword && (
+                <div className="mt-4 text-center">
+                  <button
+                    type="button"
+                    onClick={handleRegenerateInitialPassword}
+                    className="text-xs text-gray-400 hover:text-indigo-600 flex items-center justify-center gap-1 mx-auto transition-colors"
+                  >
+                    <RefreshCw size={12} />
+                    فقدت كلمة مرور أول تشغيل؟
+                  </button>
                 </div>
               )}
               {/* Reset Database Button (dev only - dangerous) */}

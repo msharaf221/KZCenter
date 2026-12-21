@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { readSnapshot } from '../data/readers';
-import { userErrorMessage } from '../domain/errors';
+import { requireRule, userErrorMessage } from '../domain/errors';
 import { renewalCandidates, type RenewalCandidate } from '../domain/ledger/renewals';
 import { validateEnrollmentInput } from '../domain/ledger/validation';
 import type {
@@ -85,6 +85,7 @@ export async function renewEnrollment(opts: RenewOptions): Promise<RenewResult> 
 
       const course = await unit.get('courses', group.courseId);
       const months = Math.max(1, Math.floor(opts.months || 1));
+      requireRule(months <= 12, 'عدد شهور التجديد لا يزيد عن 12 شهراً في المرة الواحدة');
 
       // التسجيل: النشط، وإلا آخر تسجيل (مكتمل/خارج) نعيد تفعيله
       const enrollments = (await unit.index('enrollments', 'by-studentGroup', [studentId, groupId]))
@@ -147,6 +148,13 @@ export async function renewEnrollment(opts: RenewOptions): Promise<RenewResult> 
         startPeriodIndex: info.lastPeriodIndex + 1,
         labelPrefix: `تجديد ${cycle}`,
       });
+      // منع تكرار نفس الفترة: استحقاق موجود أصلاً لنفس التسجيل ما يتفتحش تاني
+      const existingDues = new Set(existing.filter(i => i.status !== 'cancelled').map(i => i.dueDate));
+      const duplicate = plan.find(p => existingDues.has(p.dueDate));
+      requireRule(!duplicate, `فترة الاستحقاق ${duplicate?.dueDate} مفتوحة أصلاً لهذا الطالب في المجموعة`);
+      if (opts.initialPayment && opts.initialPayment > 0) {
+        await unit.assertDayOpen(dayjs().format('YYYY-MM-DD'));
+      }
       const created: Installment[] = plan.map(p => ({
         id: generateId(),
         studentId,

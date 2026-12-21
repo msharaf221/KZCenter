@@ -12,11 +12,14 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { buildXlsxBuffer, type SheetSpec } from './helpers/excel';
 import {
   extractPhone, parseSheetBuffer, importSheetIntoDb, foldArabic,
+  DEFAULT_IMPORT_OPTIONS,
 } from '../lib/sheetImport';
 import {
   dbAdd, dbGetAll, dbClearStore, generateId,
   type Student, type Enrollment, type Group,
 } from '../lib/db';
+
+const adminActor = { id: 'admin-1', username: 'admin', role: 'admin' as const };
 
 const NOW = '2026-03-10T10:00:00.000Z';
 
@@ -177,7 +180,7 @@ describe('importSheetIntoDb — المطابقة بالتليفون', () => {
     await seedStudent({ name: 'احمد محمد علي', parentPhone: '01012345678' });
 
     const parsed = await parseSheetBuffer(await sheetWithStudents(['أحمد محمد علي 01012345678']));
-    const report = await importSheetIntoDb(parsed);
+    const report = await importSheetIntoDb(parsed, { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(report.studentsCreated).toBe(0);
     expect(report.studentsExisting).toBe(1);
@@ -191,7 +194,7 @@ describe('importSheetIntoDb — المطابقة بالتليفون', () => {
   it('الرقم في خانة الطالب نفسه كمان بيتطابق', async () => {
     await seedStudent({ name: 'منى', phone: '01198765432', parentPhone: '01000000000' });
 
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['منى علي 01198765432'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['منى علي 01198765432'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     expect(report.studentsMatchedByPhone).toBe(1);
     expect(await dbGetAll<Student>('students')).toHaveLength(1);
   });
@@ -202,40 +205,44 @@ describe('importSheetIntoDb — المطابقة بالتليفون', () => {
     for (const written of ['أحمد محمد +201012345678', 'أحمد محمد 1012345678', 'أحمد محمد 010-1234-5678']) {
       await clearAll();
       await seedStudent({ name: 'أحمد', parentPhone: '01012345678' });
-      const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents([written])));
+      const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents([written])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
       expect(report.studentsMatchedByPhone, written).toBe(1);
       expect(report.studentsCreated, written).toBe(0);
     }
   });
 
   it('طالب جديد برقم حقيقي بيتحفظ رقمه (مش placeholder)', async () => {
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['طالب جديد 01099998888'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['طالب جديد 01099998888'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     expect(report.studentsCreated).toBe(1);
 
     const [student] = await dbGetAll<Student>('students');
-    expect(student.phone).toBe('01099998888');
+    // الرقم من الخلية مش معروف صاحبه (طالب ولا ولي أمر) فبيتحفظ كرقم ولي أمر بس
+    expect(student.phone).toBeUndefined();
     expect(student.parentPhone).toBe('01099998888');
-    expect(student.notes).toBe('مضاف من شيت إكسيل');
+    expect(student.age).toBe(0); // العمر غير معروف — ما بنخترعش
+    expect(student.notes).toContain('العمر غير معروف');
   });
 
-  it('طالب جديد من غير رقم بياخد placeholder وملاحظة توضح', async () => {
-    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['طالب من غير رقم'])));
+  it('طالب جديد من غير رقم بيبقى من غير رقم (ما بنخترعش placeholder) وملاحظة توضح', async () => {
+    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['طالب من غير رقم'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     const [student] = await dbGetAll<Student>('students');
-    expect(student.phone).toMatch(/^0100000\d{4}$/);
-    expect(student.notes).toContain('placeholder');
+    expect(student.phone).toBeUndefined();
+    expect(student.parentPhone).toBe('');
+    expect(student.notes).toContain('التليفون ناقص');
   });
 
-  it('الـ placeholders بتتسلسل وما تتكررش', async () => {
-    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['واحد', 'اتنين', 'تلاتة'])));
-    const phones = (await dbGetAll<Student>('students')).map(s => s.phone);
-    expect(new Set(phones).size).toBe(3);
+  it('طلاب من غير أرقام ما بيشاركوش هوية مخترعة', async () => {
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['واحد', 'اتنين', 'تلاتة'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
+    expect(report.studentsCreated).toBe(3);
+    const students = await dbGetAll<Student>('students');
+    expect(students.every(s => !s.phone && s.parentPhone === '')).toBe(true);
   });
 });
 
 describe('importSheetIntoDb — المطابقة بالاسم', () => {
   it('اسم موجود بيتطابق (مفيش تكرار)', async () => {
     await seedStudent({ name: 'ليلي صلاح احمد محمد' });
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['ليلي صلاح احمد محمد'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['ليلي صلاح احمد محمد'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(report.studentsExisting).toBe(1);
     expect(report.studentsCreated).toBe(0);
@@ -252,20 +259,20 @@ describe('importSheetIntoDb — المطابقة بالاسم', () => {
 
   it('اسم موجود بهمْزة مختلفة بيتطابق', async () => {
     await seedStudent({ name: 'احمد محمد' });
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     expect(report.studentsExisting).toBe(1);
     expect(report.studentsCreated).toBe(0);
   });
 
   it('المسافات الزايدة ما تمنعش المطابقة', async () => {
     await seedStudent({ name: 'أحمد   محمد' });
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     expect(report.studentsCreated).toBe(0);
   });
 
   it('اسم مختلف = طالب جديد', async () => {
     await seedStudent({ name: 'أحمد محمد' });
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['منى علي'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['منى علي'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     expect(report.studentsCreated).toBe(1);
     expect(await dbGetAll<Student>('students')).toHaveLength(2);
   });
@@ -273,23 +280,26 @@ describe('importSheetIntoDb — المطابقة بالاسم', () => {
 
 describe('importSheetIntoDb — الأسماء المكررة (الغموض)', () => {
   it('اسم مطابق لطالبين موجودين → بيتسجل للمراجعة ومش بيخلق تالت', async () => {
-    await seedStudent({ name: 'أحمد محمد', parentPhone: '01000000001' });
-    await seedStudent({ name: 'أحمد محمد', parentPhone: '01000000002' });
+    await seedStudent({ name: 'أحمد محمد', parentPhone: '01011111111' });
+    await seedStudent({ name: 'أحمد محمد', parentPhone: '01022222222' });
 
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(report.studentsCreated).toBe(0);
-    expect(report.studentsExisting).toBe(1);
+    // الغامض بيقف لمراجعة بشرية: ما بنختارش أول واحد ولا بنسجّله
+    expect(report.studentsExisting).toBe(0);
+    expect(report.enrollmentsCreated).toBe(0);
     expect(report.ambiguousStudents).toEqual(['أحمد محمد']);
-    expect(report.errors.some(e => e.includes('أحمد محمد') && e.includes('مرات'))).toBe(true);
+    expect(report.errors.some(e => e.includes('أحمد محمد') && e.includes('غامضة'))).toBe(true);
     expect(await dbGetAll<Student>('students')).toHaveLength(2);   // مفيش نسخة تالتة
+    expect(await dbGetAll<Enrollment>('enrollments')).toHaveLength(0);
   });
 
   it('التليفون بيحسم الغموض (ما يبقى ambiguous)', async () => {
-    const second = await seedStudent({ name: 'أحمد محمد', parentPhone: '01000000002' });
-    await seedStudent({ name: 'أحمد محمد', parentPhone: '01000000001' });
+    const second = await seedStudent({ name: 'أحمد محمد', parentPhone: '01022222222' });
+    await seedStudent({ name: 'أحمد محمد', parentPhone: '01011111111' });
 
-    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد 01000000002'])));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد 01022222222'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(report.ambiguousStudents).toEqual([]);
     expect(report.studentsMatchedByPhone).toBe(1);
@@ -300,12 +310,12 @@ describe('importSheetIntoDb — الأسماء المكررة (الغموض)', (
   });
 
   it('الاسم المكرر بيتسجل مرة واحدة في القائمة', async () => {
-    await seedStudent({ name: 'منى علي', parentPhone: '01000000003' });
-    await seedStudent({ name: 'منى علي', parentPhone: '01000000004' });
+    await seedStudent({ name: 'منى علي', parentPhone: '01033333333' });
+    await seedStudent({ name: 'منى علي', parentPhone: '01044444444' });
 
     const report = await importSheetIntoDb(await parseSheetBuffer(await makeWorkbook([
       { name: 'ولاء', rows: [['s.r السبت من 4/5', 's.r الاحد من 5/6'], ['منى علي', 'منى علي']] },
-    ])));
+    ])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(report.ambiguousStudents.filter(n => n === 'منى علي')).toHaveLength(1);
   });
@@ -313,11 +323,12 @@ describe('importSheetIntoDb — الأسماء المكررة (الغموض)', (
   it('اسم مكرر في الشيت برقمين مختلفين → تنبيه', async () => {
     const report = await importSheetIntoDb(await parseSheetBuffer(await makeWorkbook([
       { name: 'ولاء', rows: [['s.r السبت من 4/5', 's.r الاحد من 5/6'], ['أحمد محمد 01012345678', 'أحمد محمد 01198765432']] },
-    ])));
+    ])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(report.errors.some(e => e.includes('أحمد محمد') && e.includes('أكتر من رقم'))).toBe(true);
-    // الاتنين بيتسجلوا (لأن الأرقام مختلفة = غالباً شخصين)
-    expect(report.studentsCreated).toBe(1);   // طالب فريد واحد في meta (أول رقم بيتحفظ)
+    // الأول بيتنشئ والتاني بيقف غامض (نفس الاسم برقم مختلف) لمراجعة بشرية
+    expect(report.studentsCreated).toBe(1);
+    expect(report.ambiguousStudents).toEqual(['أحمد محمد']);
   });
 });
 
@@ -325,7 +336,7 @@ describe('importSheetIntoDb — التسجيلات بعد المطابقة', () 
   it('الطالب المتطابق بالتليفون بيتسجل في المجموعة', async () => {
     const existing = await seedStudent({ name: 'احمد محمد', parentPhone: '01012345678' });
 
-    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد علي 01012345678'])));
+    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد علي 01012345678'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     const enrollments = await dbGetAll<Enrollment>('enrollments');
     expect(enrollments).toHaveLength(1);
@@ -337,7 +348,7 @@ describe('importSheetIntoDb — التسجيلات بعد المطابقة', () 
 
   it('الطالب المتطابق بالاسم بيتسجل في المجموعة', async () => {
     const existing = await seedStudent({ name: 'ليلي صلاح' });
-    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['ليلي صلاح'])));
+    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['ليلي صلاح'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     const enrollments = await dbGetAll<Enrollment>('enrollments');
     expect(enrollments[0].studentId).toBe(existing.id);
@@ -345,8 +356,8 @@ describe('importSheetIntoDb — التسجيلات بعد المطابقة', () 
 
   it('الاستيراد مرتين idempotent (مفيش طلاب ولا مجموعات مكررة)', async () => {
     const buffer = sheetWithStudents(['أحمد محمد 01012345678', 'منى علي']);
-    const first = await importSheetIntoDb(await parseSheetBuffer(await buffer));
-    const second = await importSheetIntoDb(await parseSheetBuffer(await buffer));
+    const first = await importSheetIntoDb(await parseSheetBuffer(await buffer), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
+    const second = await importSheetIntoDb(await parseSheetBuffer(await buffer), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(first.studentsCreated).toBe(2);
     expect(second.studentsCreated).toBe(0);
@@ -356,10 +367,10 @@ describe('importSheetIntoDb — التسجيلات بعد المطابقة', () 
 
   it('استيراد تاني بنفس الرقم بيضيف المجموعة الجديدة بس', async () => {
     await seedStudent({ name: 'أحمد', parentPhone: '01012345678' });
-    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد 01012345678'])));
+    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد 01012345678'])), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     const afterFirst = await dbGetAll<Enrollment>('enrollments');
 
-    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد 01012345678'], 'هاجر')));
+    await importSheetIntoDb(await parseSheetBuffer(await sheetWithStudents(['أحمد محمد 01012345678'], 'هاجر')), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     const afterSecond = await dbGetAll<Enrollment>('enrollments');
 
     expect(afterFirst).toHaveLength(1);
@@ -388,7 +399,7 @@ describe('استيراد الشيت — المواد وأسعارها', () => {
 
   it('كل مجموعة بتاخد سعر مادتها (ماث 250 · حساب 200 · قرآن 200)', async () => {
     const parsed = await parseSheetBuffer(await subjectsSheet());
-    const report = await importSheetIntoDb(parsed, {
+    const report = await importSheetIntoDb(parsed, { actor: adminActor,
       courseStrategy: 'bySubject',
       coursePrice: 0,
       durationMonths: 1,
@@ -412,7 +423,7 @@ describe('استيراد الشيت — المواد وأسعارها', () => {
 
   it('المجموعات بتتربط بمادتها والمدرس بياخد مواده', async () => {
     const parsed = await parseSheetBuffer(await subjectsSheet());
-    await importSheetIntoDb(parsed, {
+    await importSheetIntoDb(parsed, { actor: adminActor,
       courseStrategy: 'bySubject', coursePrice: 0, durationMonths: 1,
       phonePrefix: '0100000', maxStudents: 40, useSubjectPrices: true,
     });
@@ -433,7 +444,7 @@ describe('استيراد الشيت — المواد وأسعارها', () => {
       { name: 'محمد', rows: [['مجموعة 4 السبت من 4/5'], ['طالب أول']] },
     ]);
     const parsed = await parseSheetBuffer(buf);
-    const report = await importSheetIntoDb(parsed, {
+    const report = await importSheetIntoDb(parsed, { actor: adminActor,
       courseStrategy: 'bySubject', coursePrice: 120, durationMonths: 1,
       phonePrefix: '0100000', maxStudents: 40, useSubjectPrices: true,
     });
@@ -447,7 +458,7 @@ describe('استيراد الشيت — المواد وأسعارها', () => {
 
   it('لو أسعار المواد متقفلة كله بياخد السعر الموحّد', async () => {
     const parsed = await parseSheetBuffer(await subjectsSheet());
-    await importSheetIntoDb(parsed, {
+    await importSheetIntoDb(parsed, { actor: adminActor,
       courseStrategy: 'bySubject', coursePrice: 175, durationMonths: 1,
       phonePrefix: '0100000', maxStudents: 40, useSubjectPrices: false,
     });
@@ -458,7 +469,7 @@ describe('استيراد الشيت — المواد وأسعارها', () => {
 
   it('بيحترم أسعار المواد المخصّصة الممرّرة من الإعدادات', async () => {
     const parsed = await parseSheetBuffer(await subjectsSheet());
-    await importSheetIntoDb(parsed, {
+    await importSheetIntoDb(parsed, { actor: adminActor,
       courseStrategy: 'bySubject', coursePrice: 0, durationMonths: 1,
       phonePrefix: '0100000', maxStudents: 40, useSubjectPrices: true,
       subjectPrices: { math: 300 },

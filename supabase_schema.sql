@@ -9,6 +9,60 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- =====================================================
+-- 🔒 إغلاق فوري للسياسات المفتوحة القديمة (قبل أي خطوة ممكن تفشل)
+-- =====================================================
+-- نسخ قديمة من الملف كانت بتعمل سياسات app_sync_*/app_all_* مفتوحة،
+-- وإزالتها كانت في آخر الملف: لو التشغيل وقف في النص (trigger مكرر مثلاً)
+-- الجداول بتفضل مفتوحة. هنا بنقفل الأول: RLS مفعّل وسياسات مفتوحة محذوفة
+-- على أي جدول موجود، وقيود unique قديمة بتكسّر المزامنة بتتشال.
+-- الملف كله idempotent: يتشغّل مرتين أو على مشروع قديم بأمان.
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance',
+    'settings','expenses','exams','grades','inventory','inventory_transactions',
+    'enrollments','installments','backups','users','payroll','teacher_advances',
+    'refunds','cashbox_sessions','message_templates','message_logs','waitlist',
+    'audit_logs','counters'
+  ])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'app_sync_' || t, t);
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', 'app_all_' || t, t);
+    END IF;
+  END LOOP;
+  -- قيود فريدة قديمة لا تطابق نموذج العميل (حضور/درجات مكررة، تسجيلات
+  -- نشطة مكررة تاريخياً) وكانت بتفشّل upsert المزامنة كله
+  IF to_regclass('public.attendance') IS NOT NULL THEN
+    ALTER TABLE public.attendance DROP CONSTRAINT IF EXISTS attendance_student_group_date_key;
+  END IF;
+  IF to_regclass('public.grades') IS NOT NULL THEN
+    ALTER TABLE public.grades DROP CONSTRAINT IF EXISTS grades_exam_student_key;
+  END IF;
+  IF to_regclass('public.students') IS NOT NULL THEN
+    ALTER TABLE public.students DROP CONSTRAINT IF EXISTS students_age_check;
+  END IF;
+  DROP INDEX IF EXISTS public.uniq_active_enrollment;
+  -- أعمدة tombstone/توقيت على الجداول القائمة قبل إنشاء الفهارس اللي
+  -- بتشير لها (مشروع قديم ناقص الأعمدة ما يوقفش التشغيل)
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance','expenses',
+    'exams','grades','inventory','inventory_transactions','enrollments','installments'
+  ])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted BOOLEAN DEFAULT FALSE', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_at TEXT', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_by TEXT', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()', t);
+    END IF;
+  END LOOP;
+END $$;
+
+-- =====================================================
 -- الجداول الأساسية
 -- =====================================================
 
@@ -16,7 +70,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE TABLE IF NOT EXISTS students (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   name TEXT NOT NULL,
-  age INTEGER NOT NULL CHECK (age >= 3 AND age <= 18),
+  age INTEGER NOT NULL DEFAULT 0 CHECK (age >= 0),
   gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
   phone TEXT,
   parent_phone TEXT NOT NULL,
@@ -121,8 +175,7 @@ CREATE TABLE IF NOT EXISTS attendance (
   check_out_time TIME,
   notes TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW(),
-  UNIQUE(student_id, group_id, date)
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- Users table
@@ -187,8 +240,7 @@ CREATE TABLE IF NOT EXISTS grades (
   grade DECIMAL(5,2) NOT NULL,
   notes TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW(),
-  UNIQUE(exam_id, student_id)
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- Inventory table
@@ -239,8 +291,8 @@ CREATE TABLE IF NOT EXISTS enrollments (
 -- بيخلي الطالب ممكن يكون ليه أك من سجل تعليم لنفس المجموعة عبر الوقت
 -- (واحد قديم بحالة transferred/dropped وواحد نشط).
 -- البديل: قيد فريد جزئي على التسجيلات النشطة فقط.
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_active_enrollment
-  ON enrollments(student_id, group_id) WHERE status = 'active' AND deleted = FALSE;
+-- لا قيد فريد على التسجيلات النشطة: بيانات تاريخية ممكن يكون فيها تكرار،
+-- ومنع التكرار مسؤولية العميل، والقيد هنا كان بيفشّل المزامنة بس.
 
 -- أعمدة مضافة للإصدارات القائمة
 ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS start_session INTEGER;
@@ -318,8 +370,8 @@ CREATE INDEX IF NOT EXISTS idx_installments_student_group ON installments(studen
 -- افتراضي بكلمة مرور معروفة هنا. أول تشغيل بينشئ `admin` بكلمة مرور عشوائية
 -- بتتعرض مرة واحدة على شاشة الدخول (src/services/bootstrap.ts).
 
--- Insert default settings
-INSERT INTO settings (id) VALUES ('main') ON CONFLICT (id) DO NOTHING;
+-- لا صف إعدادات افتراضي هنا: مفتاح settings مركّب (id, tenant_id) وصف
+-- بلا tenant مالوش معنى؛ أول مزامنة من التطبيق بتنشئ صف المركز.
 
 -- =====================================================
 -- Row Level Security (RLS) — مُشدَّدة (2026-09)
@@ -399,7 +451,10 @@ DROP POLICY IF EXISTS "app_all_backups" ON backups;
 -- Functions & Triggers
 -- =====================================================
 
--- Auto-update updated_at timestamp
+-- updated_at ملك العميل (last-write-wins بين الأجهزة): تريجر السيرفر كان
+-- بيكتب فوقه بوقت الرفع، فالتنزيل بعدها يطغى على تعديلات محلية أحدث
+-- فعلياً. بنشيل تريجرز الكتابة فوق updated_at (idempotent)، وختم السيرفر
+-- المنفصل server_updated_at بيضاف في آخر الملف للتشخيص/المقارنة.
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -408,108 +463,22 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER update_students_updated_at BEFORE UPDATE ON students
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','users','expenses',
+    'exams','inventory','enrollments','installments'
+  ])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'update_' || t || '_updated_at', t);
+    END IF;
+  END LOOP;
+END $$;
 
-CREATE TRIGGER update_teachers_updated_at BEFORE UPDATE ON teachers
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_courses_updated_at BEFORE UPDATE ON courses
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_groups_updated_at BEFORE UPDATE ON groups
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_payments_updated_at BEFORE UPDATE ON payments
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_expenses_updated_at BEFORE UPDATE ON expenses
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_exams_updated_at BEFORE UPDATE ON exams
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_inventory_updated_at BEFORE UPDATE ON inventory
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_enrollments_updated_at BEFORE UPDATE ON enrollments
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
-CREATE TRIGGER update_installments_updated_at BEFORE UPDATE ON installments
-  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
--- =====================================================
--- المرحلة التالية: عزل لكل مستخدم (Supabase Auth)
--- =====================================================
--- القسم ده **متعطّل** (كله comments). فعّله لما تنقل المصادقة من IndexedDB
--- لـ Supabase Auth — وده مطلوب لأي deployment على النت بأكتر من مستخدم:
---   • كل مستخدم بيشوف بيانات مركزه هو بس
---   • أدوار (admin / secretary / accountant / teacher) enforced في القاعدة نفسها
---   • مفيش اعتماد على حماية في المتصفح (اللي ممكن تجاوزها من DevTools)
---
--- خطوات التفعيل:
---   1) شيل علامات التعليق من الكود ده وشغّله في SQL Editor.
---   2) احذف السياسات `app_sync_*` اللي فوق (أو خليها للمسؤول فقط).
---   3) في التطبيق: supabase.auth.signUp / signInWithPassword بدل تسجيل الدخول المحلي،
---      واحفظ role + center_id في `app_users` من طرف مسؤول المشروع (مش من العميل).
---
--- CREATE TABLE IF NOT EXISTS app_users (
---   auth_uid  UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
---   center_id UUID NOT NULL,
---   role      TEXT NOT NULL CHECK (role IN ('owner','admin','secretary','accountant','supervisor','teacher')),
---   teacher_id UUID REFERENCES teachers(id) ON DELETE SET NULL,
---   created_at TIMESTAMPTZ DEFAULT NOW()
--- );
--- ALTER TABLE app_users ENABLE ROW LEVEL SECURITY;
--- CREATE POLICY "app_users_self_read" ON app_users FOR SELECT
---   TO authenticated USING (auth_uid = auth.uid());
---
--- -- مركز واحد لكل صف: أضف center_id للجداول (أو جدول ربط group↔center)
--- ALTER TABLE students  ADD COLUMN IF NOT EXISTS center_id UUID;
--- ALTER TABLE groups    ADD COLUMN IF NOT EXISTS center_id UUID;
--- ALTER TABLE payments  ADD COLUMN IF NOT EXISTS center_id UUID;
---
--- -- دوال مساعدة (SECURITY DEFINER عشان تقرا app_users رغم RLS)
--- CREATE OR REPLACE FUNCTION current_center() RETURNS UUID
--- LANGUAGE sql SECURITY DEFINER STABLE AS $$
---   SELECT center_id FROM app_users WHERE auth_uid = auth.uid()
--- $$;
---
--- CREATE OR REPLACE FUNCTION current_role() RETURNS TEXT
--- LANGUAGE sql SECURITY DEFINER STABLE AS $$
---   SELECT role FROM app_users WHERE auth_uid = auth.uid()
--- $$;
---
--- CREATE OR REPLACE FUNCTION is_staff() RETURNS BOOLEAN
--- LANGUAGE sql SECURITY DEFINER STABLE AS $$
---   SELECT COALESCE(current_role() IN ('owner','admin','secretary','accountant','supervisor'), FALSE)
--- $$;
---
--- -- مثال سياسات لكل جدول:
--- DROP POLICY IF EXISTS "app_sync_students" ON students;
--- CREATE POLICY "students_center_isolation" ON students FOR ALL TO authenticated
---   USING (center_id = current_center())
---   WITH CHECK (center_id = current_center());
---
--- -- المدرس: قراءة لطلابه فقط (عن طريق مجموعاته) وكتابة حضور بس
--- CREATE POLICY "students_teacher_read" ON students FOR SELECT TO authenticated
---   USING (
---     current_role() = 'teacher' AND EXISTS (
---       SELECT 1 FROM enrollments e JOIN groups g ON g.id = e.group_id
---       WHERE e.student_id = students.id AND g.teacher_id = (SELECT teacher_id FROM app_users WHERE auth_uid = auth.uid())
---     )
---   );
---
--- -- الفلوس للمسؤول/المحاسب فقط
--- CREATE POLICY "payments_staff_only" ON payments FOR ALL TO authenticated
---   USING (is_staff()) WITH CHECK (is_staff());
---
--- -- النسخ الاحتياطية للمسؤول فقط
--- CREATE POLICY "backups_owner_only" ON backups FOR ALL TO authenticated
---   USING (current_role() IN ('owner','admin')) WITH CHECK (current_role() IN ('owner','admin'));
+-- أدوار متعددة ووصول موبايل المالك: شوف docs/migrations/20261018_owner_mobile_realtime.sql
+-- (بيتضمّن تلقائياً في زر نسخ الـ Schema في الإعدادات بعد الملف ده).
 
 -- =====================================================
 -- 🔐 عزل المستأجرين (TENANT ISOLATION) — نسخة 2026-09
@@ -546,6 +515,22 @@ BEGIN
   END LOOP;
 END $$;
 
+-- صفوف بلا tenant من عصر السياسات المفتوحة غير قابلة للوصول أصلاً تحت
+-- RLS وبتعطّل upsert (الـ trigger يرفض نقلها). المحلي هو المصدر وأول
+-- مزامنة بتعيد رفعها موسومة بحساب المركز، فبتتشال هنا بأمان.
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance',
+    'settings','expenses','exams','grades','inventory','inventory_transactions',
+    'enrollments','installments'
+  ])
+  LOOP
+    EXECUTE format('DELETE FROM public.%I WHERE tenant_id IS NULL', t);
+  END LOOP;
+END $$;
+
 -- settings: مفتاحه 'main' لكل مركز، فنعزل بـ (id, tenant_id) بدل الـ id العام.
 -- بنشيل الصفوف القديمة اللي من العصر المفتوح (tenant_id فاضي) — المحلي هو المصدر،
 -- وأول رفعة بعد التفعيل هتعيد إنشاء صف الإعدادات الخاص بالمركز.
@@ -563,13 +548,26 @@ END $$;
 --    وتمنع نقل الصف لمستأجر آخر عند التعديل.
 CREATE OR REPLACE FUNCTION enforce_tenant_id()
 RETURNS TRIGGER AS $$
+DECLARE
+  resolved_tenant UUID := auth.uid();
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'لا توجد جلسة مصادق عليها — ممنوع الوصول';
   END IF;
+  -- لو ترحيل owner-mobile مطبّق، الـ tenant بييجي من العضوية (حساب
+  -- center_sync ممكن يكون uid مختلف عن tenant المركز). إعادة تشغيل الملف
+  -- ده بعد الترحيل ما بترجعش بالدالة للنسخة القديمة.
+  IF to_regclass('public.center_memberships') IS NOT NULL THEN
+    SELECT cm.tenant_id INTO resolved_tenant
+      FROM public.center_memberships cm WHERE cm.user_id = auth.uid();
+    resolved_tenant := COALESCE(resolved_tenant, auth.uid());
+  END IF;
   IF TG_OP = 'INSERT' THEN
-    NEW.tenant_id := auth.uid();
+    NEW.tenant_id := resolved_tenant;
   ELSIF TG_OP = 'UPDATE' THEN
+    IF OLD.tenant_id IS DISTINCT FROM resolved_tenant THEN
+      RAISE EXCEPTION 'لا يمكن نقل صف بين المراكز';
+    END IF;
     NEW.tenant_id := OLD.tenant_id;
   END IF;
   RETURN NEW;
@@ -669,30 +667,16 @@ CREATE TABLE IF NOT EXISTS cashbox_sessions (
   date TEXT, status TEXT, opened_at TEXT, opened_by TEXT, opened_by_name TEXT,
   opening_balance DECIMAL(12,2) DEFAULT 0, closed_at TEXT, closed_by TEXT,
   closed_by_name TEXT, expected_cash DECIMAL(12,2), counted_cash DECIMAL(12,2),
-  difference DECIMAL(12,2), by_method JSONB DEFAULT '{}', notes TEXT,
+  difference DECIMAL(12,2), by_method JSONB DEFAULT '{}',
+  close_snapshot JSONB, reopen_log JSONB DEFAULT '[]', notes TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(),
   deleted BOOLEAN DEFAULT FALSE,
   tenant_id UUID NOT NULL
 );
 
--- قوالب الرسائل الجاهزة
-CREATE TABLE IF NOT EXISTS message_templates (
-  id TEXT,
-  name TEXT, kind TEXT, body TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(),
-  deleted BOOLEAN DEFAULT FALSE,
-  tenant_id UUID NOT NULL
-);
-
--- سجل الرسائل (واتساب/إلخ)
-CREATE TABLE IF NOT EXISTS message_logs (
-  id TEXT,
-  student_id TEXT, student_name TEXT, phone TEXT, kind TEXT, channel TEXT,
-  text TEXT, sent BOOLEAN DEFAULT FALSE, date TEXT,
-  user_id TEXT, username TEXT, notes TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  tenant_id UUID NOT NULL
-);
+-- جداول message_templates/message_logs (WhatsApp legacy) لا تُنشأ في
+-- التثبيتات الجديدة ولا تتزامن؛ الموجود منها في مشروعات قديمة بيتقفل
+-- في آخر الملف (RLS بلا سياسات + سحب الصلاحيات) من غير حذف بياناته.
 
 -- قائمة انتظار المجموعات المكتملة
 CREATE TABLE IF NOT EXISTS waitlist (
@@ -715,7 +699,11 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 -- عدّادات تسلسلية (ترقيم الإيصالات) — مفتاحه 'receipts' لكل مركز
 CREATE TABLE IF NOT EXISTS counters (
   id TEXT,
-  value INTEGER DEFAULT 0, updated_at TIMESTAMPTZ DEFAULT NOW(),
+  value INTEGER DEFAULT 0,
+  -- دفتر دفعات الاستيراد بيتحفظ في نفس الجدول (import-batch:*)
+  kind TEXT, fingerprint TEXT, source TEXT, status TEXT, actor_id TEXT,
+  created JSONB, patched JSONB, enrollment_ids JSONB, batch_id TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(),
   tenant_id UUID NOT NULL
 );
 
@@ -725,7 +713,7 @@ DECLARE t TEXT;
 BEGIN
   FOR t IN SELECT unnest(ARRAY[
     'payroll','teacher_advances','refunds','cashbox_sessions',
-    'message_templates','message_logs','waitlist','audit_logs','counters'
+    'waitlist','audit_logs','counters'
   ])
   LOOP
     -- مفتاح مركّب (id, tenant_id) فريد عبر المستأجرين (id لوحده يتكرر عبر المراكز)
@@ -743,6 +731,113 @@ BEGIN
          USING (tenant_id = auth.uid())
          WITH CHECK (tenant_id = auth.uid())',
       'tenant_iso_'||t, t);
+  END LOOP;
+END $$;
+
+-- =====================================================
+-- أعمدة العميل الكاملة (مرآة CLOUD_COLUMN_ALLOWLIST في العميل)
+-- =====================================================
+-- العميل بيرسل بس أعمدة allowlist، وكل عمود فيها لازم يكون موجود هنا
+-- وإلا upsert الجدول يفشل. القسم ده idempotent وبيصلّح المشروعات القائمة.
+ALTER TABLE students ADD COLUMN IF NOT EXISTS school TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS grade_level TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_name TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS code TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS sibling_ids TEXT[] DEFAULT '{}';
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS sessions_per_month INTEGER;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS method TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS collected_by TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS collected_by_name TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_no TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS voided BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS voided_at TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS void_reason TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS voided_by TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS group_id TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS recurring TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS attachment TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS attachment_name TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS reference TEXT;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS price_override DECIMAL(12,2);
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS discount_amount DECIMAL(12,2);
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS discount_percent DECIMAL(12,2);
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS discount_reason TEXT;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS is_trial BOOLEAN DEFAULT FALSE;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS renewal_count INTEGER DEFAULT 0;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS renewed_at TEXT;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS renewals JSONB DEFAULT '[]';
+ALTER TABLE cashbox_sessions ADD COLUMN IF NOT EXISTS close_snapshot JSONB;
+ALTER TABLE cashbox_sessions ADD COLUMN IF NOT EXISTS reopen_log JSONB DEFAULT '[]';
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS kind TEXT;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS fingerprint TEXT;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS status TEXT;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS actor_id TEXT;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS created JSONB;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS patched JSONB;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS enrollment_ids JSONB;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS batch_id TEXT;
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS due_day_of_month INTEGER;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS grace_days INTEGER;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS sessions_per_month INTEGER;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS subject_prices JSONB;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS receipt_prefix TEXT;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS receipt_footer TEXT;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS receipt_layout TEXT;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS logo TEXT;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS notify_upcoming_due BOOLEAN DEFAULT TRUE;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS upcoming_due_days INTEGER;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS low_stock_threshold INTEGER;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS custom_subjects JSONB;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+-- أعمدة tombstone/توقيت موحدة لكل جدول متزامن
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance','expenses',
+    'exams','grades','enrollments','installments','refunds','inventory',
+    'inventory_transactions','payroll','teacher_advances','cashbox_sessions','waitlist'
+  ])
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted BOOLEAN DEFAULT FALSE', t);
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_at TEXT', t);
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_by TEXT', t);
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()', t);
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()', t);
+  END LOOP;
+END $$;
+
+-- ختم سيرفر منفصل (server_updated_at): ساعة واحدة مرجعية للتشخيص ومقارنة
+-- الحداثة، من غير ما يلمس updated_at بتاع العميل.
+CREATE OR REPLACE FUNCTION stamp_server_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.server_updated_at := clock_timestamp();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance','expenses',
+    'exams','grades','enrollments','installments','refunds','inventory',
+    'inventory_transactions','payroll','teacher_advances','cashbox_sessions',
+    'waitlist','audit_logs','counters','settings'
+  ])
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS server_updated_at TIMESTAMPTZ', t);
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'trg_server_stamp_' || t, t);
+    EXECUTE format(
+      'CREATE TRIGGER %I BEFORE INSERT OR UPDATE ON public.%I
+         FOR EACH ROW EXECUTE FUNCTION stamp_server_updated_at()',
+      'trg_server_stamp_' || t, t);
   END LOOP;
 END $$;
 
@@ -770,3 +865,39 @@ ALTER TABLE expenses ADD COLUMN IF NOT EXISTS user_id TEXT;
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS username TEXT;
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS method TEXT;
 CREATE INDEX IF NOT EXISTS idx_expenses_payroll ON expenses(payroll_id);
+
+-- =====================================================
+-- 🔒 قفل نهائي: users وجداول WhatsApp القديمة + سحب anon
+-- =====================================================
+-- بعد أي GRANT فوق: جدول users (hashes محلية) وmessage_* (legacy) مقفولين
+-- تماماً — RLS بلا أي سياسة وسحب كل الصلاحيات من anon/authenticated.
+-- البيانات الموجودة ما بتتمسحش، بس ما عادتش قابلة للوصول عبر API.
+DO $$
+DECLARE t TEXT; policy_name TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY['users','message_templates','message_logs'])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+      FOR policy_name IN
+        SELECT p.policyname FROM pg_policies p
+        WHERE p.schemaname = 'public' AND p.tablename = t
+      LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', policy_name, t);
+      END LOOP;
+      EXECUTE format('REVOKE ALL ON public.%I FROM anon, authenticated', t);
+    END IF;
+  END LOOP;
+  -- anon مالوش أي وصول للجداول المتزامنة (RLS بيرفضه أصلاً، وده دفاع إضافي)
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance','expenses',
+    'exams','grades','enrollments','installments','refunds','inventory',
+    'inventory_transactions','payroll','teacher_advances','cashbox_sessions',
+    'waitlist','audit_logs','counters','settings','backups'
+  ])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL ON public.%I FROM anon', t);
+    END IF;
+  END LOOP;
+END $$;

@@ -16,4 +16,14 @@ export interface SyncLocal {
   /** Must include tombstones, or an old remote row can resurrect a deleted record. */
   read(table: TableName): Promise<SyncRow[]>;
   write(table: TableName, row: SyncRow): Promise<void>;
+  /**
+   * Hard-delete a local row (pull inferred a remote hard delete).
+   * Optional: without it, pull never removes local rows.
+   */
+  remove?(table: TableName, rowId: string): Promise<void>;
+  /**
+   * Row ids with unsynced local edits (outbox). Pull must not overwrite or
+   * hard-delete them — the pending upload wins by push order.
+   */
+  pendingIds?(table: TableName): Promise<Set<string>>;
 }

@@ -142,7 +142,7 @@ describe('تصفير المديونيات — نطاق all', () => {
     expect(await getDebtors()).toHaveLength(0);
   });
 
-  it('المدفوعات المحصّلة ما بتتمسش وتبقى رصيد دائن للطالب', async () => {
+  it('المدفوعات المحصّلة ما بتتمسش ويفضل المدفوع مستهلكاً في فترته', async () => {
     const { groupId, studentId } = await seedStudent();
     await addInstallment({ studentId, groupId, amount: 500, dueDate: PAST });
     await addInstallment({ studentId, groupId, amount: 500, dueDate: FUTURE, periodIndex: 2 });
@@ -161,12 +161,12 @@ describe('تصفير المديونيات — نطاق all', () => {
     expect(stored?.amount).toBe(300);
     expect(stored?.status).toBe('paid');
 
-    // والمدفوع بقى رصيد دائن (المستحق صفر والمدفوع 300)
+    // المدفوع يفضل مستهلكاً: المستحق ينخفض للمدفوع بس، والأثر = المعاينة (700)
     const balance = await getStudentBalance(studentId);
-    expect(balance?.owed).toBe(0);
+    expect(balance?.owed).toBe(300);
     expect(balance?.paid).toBe(300);
-    expect(balance?.remaining).toBe(-300);
-    expect(balance?.credit).toBe(300);
+    expect(balance?.remaining).toBe(0);
+    expect(balance?.credit).toBe(0);
   });
 
   it('ما يلغيش الأقساط المسددة بالكامل', async () => {
@@ -219,7 +219,7 @@ describe('تصفير المديونيات — نطاق due', () => {
     expect(balance?.remaining).toBe(500);
   });
 
-  it('المدفوع بيتحط على القسط اللي فضل بدل ما يضيع على الملغي', async () => {
+  it('أثر الشطب الجزئي يساوي المعاينة والمدفوع ما يتحررش للقسط اللي فضل', async () => {
     const { groupId, studentId } = await seedStudent();
     await addInstallment({ studentId, groupId, amount: 500, dueDate: PAST });
     const upcoming = await addInstallment({ studentId, groupId, amount: 500, dueDate: FUTURE, periodIndex: 2 });
@@ -233,11 +233,12 @@ describe('تصفير المديونيات — نطاق due', () => {
     expect(result.preview?.amount).toBe(200); // متبقي القسط المتأخر بس
 
     const kept = await dbGetById<Installment>('installments', upcoming.id);
-    expect(kept?.paidAmount).toBe(300); // المدفوع اتاحسب على الشهر الجاي
+    expect(kept?.paidAmount).toBe(0); // المدفوع فضل مستهلكاً في الشهر المشطوب
 
     const balance = await getStudentBalance(studentId);
     expect(balance?.paid).toBe(300);
-    expect(balance?.remaining).toBe(200);
+    // المتبقي نزل من 700 لـ500 = المعاينة 200 بالضبط، مش منفعة 500
+    expect(balance?.remaining).toBe(500);
   });
 
   it('قسط استحقاقه النهاردة بيتصفّر مع نطاق due', async () => {

@@ -13,6 +13,7 @@ import { payrollStudent, payrollTeacher } from './helpers/payroll';
 beforeEach(async () => {
   const db = await database.getDB();
   for (const store of db.objectStoreNames) await db.clear(store);
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
   setSettingsCache(null);
 });
 afterEach(() => { vi.restoreAllMocks(); setSettingsCache(null); });

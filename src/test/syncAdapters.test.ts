@@ -12,14 +12,19 @@ const sdk = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   writes: vi.fn(),
   insert: vi.fn(),
-  getSession: vi.fn(async () => ({ data: { session: { user: { id: 'synthetic-center' } } } })),
+  getSession: vi.fn(async () => ({ data: { session: { user: { id: 'synthetic-center', email: 'center@example.com' } } } })),
 }));
 vi.mock('../data/cloud/client', () => ({
   getSupabaseConfigured: () => true,
   getSupabaseClient: () => client,
+  getSupabaseProjectUrl: () => 'https://example.supabase.co',
 }));
 const client = {
-  auth: { getSession: sdk.getSession },
+  auth: {
+    getSession: sdk.getSession,
+    refreshSession: async () => ({ data: { session: null } }),
+    signOut: async () => ({}),
+  },
   from: (table: string) => ({
     select: () => ({
       order: () => ({ range: async () => ({ data: table === 'students' ? sdk.rows : [], error: null }) }),
@@ -35,6 +40,12 @@ const client = {
   }),
 };
 beforeEach(async () => {
+  const { saveCloudAccount, saveCloudSessionBinding } = await import('../data/cloud/config');
+  saveCloudAccount('center@example.com');
+  saveCloudSessionBinding({
+    projectUrl: 'https://example.supabase.co', email: 'center@example.com',
+    userId: 'synthetic-center', tenantId: 'synthetic-center', role: 'center_sync',
+  });
   for (const store of CLOUD_TABLES) await dbClearStore(store);
   sdk.rows = [];
   sdk.writes.mockClear();

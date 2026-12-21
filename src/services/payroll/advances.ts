@@ -1,12 +1,12 @@
 import dayjs from 'dayjs';
 import { writeTransaction } from '../../data/transactions';
-import { readById, readByIndex } from '../../data/readers';
-import { dbAdd } from '../../data/records';
-import type { Teacher, TeacherAdvance } from '../../domain/models';
+import { readByIndex } from '../../data/readers';
+import type { Expense, PaymentMethod, Teacher, TeacherAdvance } from '../../domain/models';
 import { planAdvanceSettlement } from '../../domain/payroll/advances';
 import { isPayrollPeriod } from '../../domain/payroll/settings';
 import { generateId } from '../../lib/ids';
 import { round2 } from '../../lib/money';
+import { assertPayrollDayOpen, isPayrollMethod } from './dayGuard';
 
 export async function settleAdvancesAgainst(
   teacherId: string,
@@ -23,29 +23,75 @@ export async function settleAdvancesAgainst(
   });
 }
 
+/**
+ * صرف سلفة لمدرس: الفلوس بتخرج فعلياً، فبتتسجل سند صرف في المصروفات
+ * (فئة رواتب، بطريقة الصرف) في نفس معاملة إنشاء السلفة — النقدي يخرج
+ * من الدرج وغير النقدي يظهر منفصلاً، ومفيش سلفة من غير أثر مالي.
+ * عند اعتماد الكشف بيتصرف الصافي بس (بعد خصم السلفة)، فمجموع
+ * المصروفات = السلفة + الصافي = المستحق قبل خصم السلف، من غير تكرار.
+ * تاريخ يوم درج مقفول ممنوع بنفس قاعدة cashbox.
+ */
 export async function addTeacherAdvance(opts: {
   teacherId: string;
   amount: number;
   date?: string;
   reason?: string;
-}): Promise<{ success: boolean; error?: string }> {
-  if (!Number.isFinite(opts.amount) || !(round2(opts.amount) > 0))
-    return { success: false, error: 'المبلغ يجب أن يكون أكبر من صفر' };
-  const teacher = await readById<Teacher>('teachers', opts.teacherId);
-  if (!teacher) return { success: false, error: 'المدرس غير موجود' };
+  /** طريقة الصرف — الافتراضي نقدي (السلوك التاريخي) */
+  method?: PaymentMethod;
+  userId?: string;
+  username?: string;
+}): Promise<{ success: boolean; error?: string; advanceId?: string; expenseId?: string }> {
+  if (!Number.isFinite(opts.amount) || !(round2(opts.amount) > 0) || Math.abs(round2(opts.amount) - opts.amount) > 0.000001)
+    return { success: false, error: 'المبلغ يجب أن يكون أكبر من صفر بمنزلتين عشريتين بحد أقصى' };
+  const method = opts.method ?? 'cash';
+  if (!isPayrollMethod(method)) return { success: false, error: 'طريقة صرف السلفة غير صحيحة' };
+  const date = opts.date || dayjs().format('YYYY-MM-DD');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !dayjs(date).isValid() || dayjs(date).format('YYYY-MM-DD') !== date)
+    return { success: false, error: 'تاريخ السلفة غير صحيح' };
 
-  const now = new Date().toISOString();
-  await dbAdd('teacher_advances', {
-    id: generateId(),
-    teacherId: opts.teacherId,
-    amount: round2(opts.amount),
-    date: opts.date || dayjs().format('YYYY-MM-DD'),
-    reason: opts.reason,
-    createdAt: now,
-    updatedAt: now,
-  } satisfies TeacherAdvance);
+  try {
+    return await writeTransaction(['teachers', 'teacher_advances', 'expenses', 'cashbox_sessions'], async tx => {
+      const teacher: Teacher | undefined = await tx.objectStore('teachers').get(opts.teacherId);
+      if (!teacher || teacher.deleted) throw new Error('المدرس غير موجود');
+      await assertPayrollDayOpen(tx, date);
 
-  return { success: true };
+      const now = new Date().toISOString();
+      const amount = round2(opts.amount);
+      const advanceId = generateId();
+      const expenseId = generateId();
+      const reason = opts.reason?.trim() || undefined;
+      await tx.objectStore('expenses').add({
+        id: expenseId,
+        category: 'salaries',
+        amount,
+        description: `سلفة ${teacher.name}${reason ? ` — ${reason}` : ''}`,
+        date,
+        teacherId: teacher.id,
+        advanceId,
+        method,
+        userId: opts.userId,
+        username: opts.username,
+        createdAt: now,
+        updatedAt: now,
+      } satisfies Expense);
+      await tx.objectStore('teacher_advances').add({
+        id: advanceId,
+        teacherId: teacher.id,
+        amount,
+        date,
+        reason,
+        method,
+        expenseId,
+        userId: opts.userId,
+        username: opts.username,
+        createdAt: now,
+        updatedAt: now,
+      } satisfies TeacherAdvance);
+      return { success: true, advanceId, expenseId };
+    });
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'تعذّر صرف السلفة' };
+  }
 }
 
 export async function getTeacherAdvances(teacherId: string): Promise<TeacherAdvance[]> {

@@ -14,7 +14,7 @@ export async function removeStudentInUnit(unit: BillingUnit, id: string, actorId
   ...enrollments.filter(row => row.status === 'active').map(row => row.groupId),
   ...installments.map(row => row.groupId),
   ]);
-  for (const groupId of groupIds) await detachInUnit(unit, id, groupId, 'حذف الطالب', { allowLegacy: true, recalculate: false });
+  for (const groupId of groupIds) await detachInUnit(unit, id, groupId, 'حذف الطالب', { allowLegacy: true, recalculate: false, removeEntity: true });
   await unit.recalculate(id);
   const fresh = requireLive(await unit.get('students', id), 'الطالب غير موجود');
   const now = new Date().toISOString();
@@ -33,7 +33,7 @@ export async function removeGroupInUnit(unit: BillingUnit, id: string, actorId: 
   ...enrollments.filter(row => row.status === 'active').map(row => row.studentId),
   ...installments.filter(row => row.groupId === id).map(row => row.studentId),
   ]);
-  for (const studentId of studentIds) await detachInUnit(unit, studentId, id, 'حذف المجموعة', { allowLegacy: true });
+  for (const studentId of studentIds) await detachInUnit(unit, studentId, id, 'حذف المجموعة', { allowLegacy: true, removeEntity: true });
   const fresh = requireLive(await unit.get('groups', id), 'المجموعة غير موجودة');
   const now = new Date().toISOString();
   const tombstone = { ...fresh, deleted: true, deletedAt: now, deletedBy: actorId, updatedAt: now };

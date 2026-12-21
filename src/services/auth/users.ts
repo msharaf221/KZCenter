@@ -2,29 +2,42 @@ import { getDB } from '../../data/database';
 import { readAll } from '../../data/readers';
 import type { User, UserRole } from '../../domain/models';
 import { generateId } from '../../lib/ids';
+import { isUserRole } from '../../lib/permissions';
 import { hashNewPassword, passwordMatches } from './passwords';
 
 export const listUsers = () => readAll('users');
 
-/** Duplicate checks and writes share the transaction; does not change existing user roles. */
+/**
+ * Duplicate checks and writes share the transaction; does not change
+ * existing user roles. Usernames are unique case-insensitively (including
+ * tombstones, so a deleted name cannot be silently re-registered), and
+ * every new account must change the password its creator chose at first
+ * login.
+ */
 export async function createUser(
   username: string,
   password: string,
   role: UserRole,
   teacherId?: string,
 ): Promise<User> {
-  const hash = hashNewPassword(password);
+  const cleanUsername = typeof username === 'string' ? username.trim() : '';
+  if (!cleanUsername) throw new Error('أدخل اسم المستخدم');
+  if (!isUserRole(role)) throw new Error('دور المستخدم غير صالح');
+  const hash = hashNewPassword(password, cleanUsername);
   const tx = (await getDB()).transaction('users', 'readwrite');
   try {
     const users = await tx.store.getAll();
-    if (users.some(user => user.username === username)) throw new Error('اسم المستخدم موجود بالفعل');
+    if (users.some(user => user.username.trim().toLowerCase() === cleanUsername.toLowerCase())) {
+      throw new Error('اسم المستخدم موجود بالفعل');
+    }
     const now = new Date().toISOString();
     const user: User = {
       id: generateId(),
-      username,
+      username: cleanUsername,
       passwordHash: hash,
       role,
       teacherId: role === 'teacher' && teacherId ? teacherId : undefined,
+      mustChangePassword: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -70,17 +83,16 @@ export async function removeUser(id: string): Promise<User | undefined> {
 }
 
 export async function resetUserPassword(id: string, password: string): Promise<User> {
-  return changeStoredPassword(id, hashNewPassword(password), true);
+  return changeStoredPassword(id, password, true);
 }
 
 export async function changeOwnPassword(id: string, oldPassword: string, newPassword: string): Promise<User> {
-  const hash = hashNewPassword(newPassword);
-  return changeStoredPassword(id, hash, false, oldPassword);
+  return changeStoredPassword(id, newPassword, false, oldPassword);
 }
 
 async function changeStoredPassword(
   id: string,
-  hash: string,
+  newPassword: string,
   mustChangePassword: boolean,
   oldPassword?: string,
 ): Promise<User> {
@@ -91,6 +103,11 @@ async function changeStoredPassword(
     if (oldPassword !== undefined && !passwordMatches(oldPassword, current.passwordHash)) {
       throw new Error('كلمة المرور الحالية غير صحيحة');
     }
+    if (oldPassword !== undefined && newPassword === oldPassword) {
+      throw new Error('كلمة المرور الجديدة يجب أن تختلف عن الحالية');
+    }
+    // Policy is checked against the stored username, inside the transaction.
+    const hash = hashNewPassword(newPassword, current.username);
     const updated = { ...current, passwordHash: hash, mustChangePassword, updatedAt: new Date().toISOString() };
     await tx.store.put(updated);
     await tx.done;

@@ -59,6 +59,7 @@ export default function DashboardPage() {
       revenueData,
       genderData,
       todayGroups,
+      collectedTodayNet,
       recentStudents,
       upcoming,
       conflicts,
@@ -165,6 +166,7 @@ export default function DashboardPage() {
               todayKey={TODAY_KEY}
               currency={settings?.currency}
               showMoney={showMoney}
+              collectedTodayNet={collectedTodayNet}
             />
 
             {showMoney && (

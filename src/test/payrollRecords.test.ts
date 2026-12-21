@@ -7,7 +7,7 @@ import { seedPayroll, payrollInstallment, PAYROLL_PERIOD as period, PAYROLL_NOW 
 
 beforeEach(async () => {
   vi.restoreAllMocks();
-  for (const store of ['teachers', 'groups', 'students', 'installments', 'enrollments', 'payments', 'attendance', 'teacher_advances', 'payroll', 'expenses'] as const) {
+  for (const store of ['teachers', 'groups', 'students', 'installments', 'enrollments', 'payments', 'attendance', 'teacher_advances', 'payroll', 'expenses', 'cashbox_sessions'] as const) {
     await dbClearStore(store);
   }
 });
@@ -39,13 +39,23 @@ describe('اعتماد كشف المرتبات وحفظ التاريخ', () => {
     await updateTeacherPaySettings(teacher.id, { payModel: 'subscription_percentage', salary: 0, payRate: 30 });
     const installments = await dbGetAll('installments');
     await dbPut('installments', { ...installments[0], amount: 999 });
+    // الحساب الجديد مختلف: الاعتماد يقف بخطأ صريح بدل إرجاع القديم بصمت
+    await expect(approve()).rejects.toThrow(/كشف معتمد بالفعل/);
+    const kept = (await getPayrollForPeriod(period))[0];
+    expect(kept.id).toBe(first.id);
+    expect(kept.rate).toBe(60);
+    expect(kept.gross).toBe(120);
+    expect(kept.paidAmount).toBe(50);
+    expect(kept.status).toBe('partial');
+    expect(kept.lines).toEqual(first.lines);
+  });
+
+  it('إعادة الاعتماد بنفس الحساب ترجع الكشف نفسه من غير تكرار', async () => {
+    await seedPayroll();
+    const first = await approve();
     const again = await approve();
     expect(again.id).toBe(first.id);
-    expect(again.rate).toBe(60);
-    expect(again.gross).toBe(120);
-    expect(again.paidAmount).toBe(50);
-    expect(again.status).toBe('partial');
-    expect(again.lines).toEqual(first.lines);
+    expect(await getPayrollForPeriod(period)).toHaveLength(1);
   });
 
   it('الاعتماد المتزامن ينتج كشفاً واحداً فقط', async () => {

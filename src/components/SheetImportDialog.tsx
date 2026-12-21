@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { CourseStrategy } from '../domain/imports/types';
+import ImportPreviewPanel from '../features/imports/ImportPreviewPanel';
 import { useSheetImport } from '../features/imports/useSheetImport';
 import { getContrastColor } from '../lib/utils';
 import Modal from './ui/Modal';
@@ -34,7 +35,7 @@ const STRATEGY_LABELS: { value: CourseStrategy; label: string; hint: string }[] 
  * في كل مجموعاته (مش بيتعمله نسخة تانية).
  */
 export default function SheetImportDialog({ open, onClose, onDone }: Props) {
-  const { primaryColor, fileRef, fileName, parsed, parsing, opts, setOpts, prices, progress, report, busy, showAllGroups, setShowAllGroups, subjectBreakdown, coursesCount, handleFile, runImport, percent, visibleGroups } = useSheetImport(open, onDone);
+  const { primaryColor, fileRef, fileName, parsed, parsing, opts, setOpts, prices, progress, report, preview, busy, showAllGroups, setShowAllGroups, subjectBreakdown, coursesCount, handleFile, runImport, percent, visibleGroups } = useSheetImport(open, onDone);
   return (
     <Modal isOpen={open} onClose={busy ? () => {} : onClose} title="استيراد شيت إكسيل" size="xl">
       <div className="p-5 space-y-4 overflow-y-auto">
@@ -240,6 +241,14 @@ export default function SheetImportDialog({ open, onClose, onDone }: Props) {
           </>
         )}
 
+        {parsed && !report && (
+          <ImportPreviewPanel
+            preview={preview}
+            confirmRevive={!!opts.confirmRevive}
+            onConfirmReviveChange={value => setOpts(o => ({ ...o, confirmRevive: value }))}
+          />
+        )}
+
         {/* ---------- التقدم ---------- */}
         {progress && (
           <div className="space-y-1">
@@ -271,6 +280,20 @@ export default function SheetImportDialog({ open, onClose, onDone }: Props) {
               <span>اتخطّى: {report.enrollmentsSkipped}</span>
               <span>مجموعات بمادة: {report.groupsWithSubject}</span>
             </div>
+            <div className="text-xs text-gray-500">
+              دفعة الاستيراد: {report.batchId.slice(0, 8)} · بصمة الملف: {report.fingerprint}
+              {report.alreadyImported ? ' · نفس الملف اتستورد قبل كده' : ''}
+            </div>
+            {report.ambiguousStudents.length > 0 && (
+              <div className="text-xs text-amber-800">
+                اتوقف لمراجعة يدوية (هوية غامضة): {report.ambiguousStudents.join('، ')}
+              </div>
+            )}
+            {report.revivalSkipped.length > 0 && (
+              <div className="text-xs text-amber-800">
+                ما اتعادش تسجيل منسحبين/منتهين: {report.revivalSkipped.join('، ')}
+              </div>
+            )}
             {report.subjectsUsed.length > 0 && (
               <div className="text-xs pt-1">
                 المواد: {report.subjectsUsed.map(s => `${s.name} (${s.groups} مجموعة · ${s.price})`).join(' · ')}
@@ -305,7 +328,7 @@ export default function SheetImportDialog({ open, onClose, onDone }: Props) {
         </button>
         <button
           onClick={runImport}
-          disabled={!parsed || busy}
+          disabled={!parsed || busy || (preview?.missingPermissions.length ?? 0) > 0}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-colors disabled:opacity-40"
           style={{ backgroundColor: primaryColor, color: getContrastColor(primaryColor) }}
         >

@@ -431,9 +431,9 @@ export function isCountedPayment(p: {
 
 export interface ComputeBalanceInput {
   installments: Installment[];
-  payments: { amount: number; status: string; type: string; deleted?: boolean; voided?: boolean }[];
+  payments: { id?: string; amount: number; status: string; type: string; deleted?: boolean; voided?: boolean }[];
   /** الاستردادات بتقلل المدفوع */
-  refunds?: { amount: number; deleted?: boolean }[];
+  refunds?: { amount: number; deleted?: boolean; paymentId?: string }[];
 }
 
 export function computeBalance(opts: ComputeBalanceInput): BalanceSummary {
@@ -443,10 +443,15 @@ export function computeBalance(opts: ComputeBalanceInput): BalanceSummary {
     .filter(i => !i.deleted && i.status !== 'cancelled')
     .reduce((sum, i) => sum + (i.amount || 0), 0);
 
-  // البنود غير الاشتراكية (كتب/أخرى) بتتحسب مستحقات لو مش ملغاة/محذوفة
-  const extraOwed = payments
-    .filter(p => !p.deleted && !p.voided && p.type !== 'subscription')
-    .reduce((sum, p) => sum + (p.amount || 0), 0);
+  // البنود غير الاشتراكية (كتب/أخرى) بتتحسب مستحقات لو مش ملغاة/محذوفة،
+  // والاسترداد المرتبط ببند منها بيلغي مستحقه بنفس القدر (البند رجع/اتلغى)
+  const extraPayments = payments.filter(p => !p.deleted && !p.voided && p.type !== 'subscription');
+  const extraIds = new Set(extraPayments.map(p => p.id).filter(Boolean));
+  const extraRefunded = (opts.refunds || [])
+    .filter(r => !r.deleted && r.paymentId && extraIds.has(r.paymentId))
+    .reduce((sum, r) => sum + (r.amount || 0), 0);
+  const extraOwed = Math.max(0,
+    extraPayments.reduce((sum, p) => sum + (p.amount || 0), 0) - extraRefunded);
 
   const grossPaid = payments
     .filter(isCountedPayment)

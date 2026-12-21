@@ -189,7 +189,7 @@ describe('حذف وتعديل الدفعات', () => {
 });
 
 describe('الخروج من المجموعة', () => {
-  it('يلغي الشهور غير المسددة ويسقط الدين', async () => {
+  it('يلغي الشهور المستقبلية غير المستهلكة ويسيب المستحق', async () => {
     const { groupId, studentId } = await seed(800, 3);
     await enrollStudent(studentId, groupId, 800);
     // شهر تاني متفتح ومش مدفوع
@@ -375,8 +375,9 @@ describe('التحويل بين المجموعات/المدرسين', () => {
     await transferStudent({ studentId, fromGroupId: groupId, toGroupId: groupId2, startSession: 3 });
 
     const balance = await getStudentBalance(studentId);
-    expect(balance?.owed).toBe(600);        // 6 حصص × 100
-    expect(balance?.remaining).toBe(-200);  // الرصيد المرحّل (800) أكبر من المستحق → فائض 200
+    // حصتان مستهلكتان في القديمة (200) + 6 حصص في الجديدة (600): لا شهر يتعاد منحه
+    expect(balance?.owed).toBe(800);
+    expect(balance?.remaining).toBe(0);
   });
 
   it('بيرفض: نفس المجموعة / مش مسجل / مجموعة مكتملة', async () => {

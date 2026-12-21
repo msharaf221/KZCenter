@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../contexts/AppContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { subjectOfParsedGroup } from '../../domain/imports/matrixParser';
-import type { SheetImportOptions, SheetImportReport } from '../../domain/imports/types';
+import type { ImportPreview, SheetImportOptions, SheetImportReport } from '../../domain/imports/types';
 import { notify } from '../../lib/notifications';
 import { SUBJECTS } from '../../lib/subjects';
 import type { SubjectId } from '../../domain/subject';
 import { getSubjectPrices } from '../../lib/subjectSync';
-import { importSheetIntoDb } from '../../services/imports/sheet';
+import { importSheetIntoDb, previewSheetImport } from '../../services/imports/sheet';
 import { readSheetPreview } from './readPreview';
 import { useFilePreview } from './useFilePreview';
 
 export function useSheetImport(open: boolean, onDone: () => void) {
   const { settings } = useApp();
+  const { user } = useAuth();
 
   const primaryColor = settings?.primaryColor || '#1C5A46';
 
@@ -32,6 +34,7 @@ export function useSheetImport(open: boolean, onDone: () => void) {
   const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
 
   const [report, setReport] = useState<SheetImportReport | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
 
   const importing = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -111,6 +114,25 @@ export function useSheetImport(open: boolean, onDone: () => void) {
     return set.size;
   }, [parsed, opts.courseStrategy]);
 
+  // معاينة فروق حقيقية من قاعدة البيانات قبل التنفيذ (إنشاء/موجود/غامض/صلاحيات)
+  useEffect(() => {
+    if (!open || !parsed) {
+      setPreview(null);
+      return;
+    }
+    let active = true;
+    previewSheetImport(parsed, { ...opts, actor: user })
+      .then(result => {
+        if (active) setPreview(result);
+      })
+      .catch(() => {
+        if (active) setPreview(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, parsed, opts, user]);
+
   const handleFile = (file: File | undefined) => {
     if (!file || busy) return;
     setReport(null);
@@ -125,7 +147,7 @@ export function useSheetImport(open: boolean, onDone: () => void) {
     setReport(null);
     setProgress({ done: 0, total: 1, label: 'جاري التحضير…' });
     try {
-      const result = await importSheetIntoDb(parsed, opts, (done, total, label) => {
+      const result = await importSheetIntoDb(parsed, { ...opts, actor: user }, (done, total, label) => {
         if (done % 25 === 0 || done === total) setProgress({ done, total, label });
       });
       setProgress({ done: 1, total: 1, label: 'تم' });
@@ -146,7 +168,7 @@ export function useSheetImport(open: boolean, onDone: () => void) {
       importing.current = false;
       setBusy(false);
     }
-  }, [parsed, opts, onDone]);
+  }, [parsed, opts, onDone, user]);
 
   const percent = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
@@ -162,6 +184,7 @@ export function useSheetImport(open: boolean, onDone: () => void) {
     prices,
     progress,
     report,
+    preview,
     busy,
     showAllGroups,
     setShowAllGroups,

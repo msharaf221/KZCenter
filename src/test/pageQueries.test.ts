@@ -54,6 +54,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(now));
   localStorage.clear();
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
   setSettingsCache(null);
   for (const store of [
     'students',

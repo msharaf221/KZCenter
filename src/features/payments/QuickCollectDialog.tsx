@@ -8,6 +8,7 @@ import { METHOD_LABEL, METHOD_ORDER } from '../../lib/cashbox';
 import { useCommandTask } from '../../hooks/useCommandTask';
 import { notify } from '../../lib/notifications';
 import { formatCurrency, getContrastColor } from '../../lib/utils';
+import { getStudentBalance } from '../../services/balanceService';
 import { collectStudentPayment } from '../../services/commands/studentFinance';
 
 export interface QuickCollectTarget {
@@ -41,6 +42,9 @@ export default function QuickCollectDialog({
   const [payDate, setPayDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [payNotes, setPayNotes] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
+  // المتبقي الطازج من القاعدة، مش الرقم اللي وصل مع الهدف وممكن يكون قديماً
+  const [freshRemaining, setFreshRemaining] = useState<number | null>(null);
+  const [allowCredit, setAllowCredit] = useState(false);
 
   useEffect(() => {
     if (target) {
@@ -48,13 +52,29 @@ export default function QuickCollectDialog({
       setPayDate(dayjs().format('YYYY-MM-DD'));
       setPayNotes('');
       setPayMethod('cash');
+      setAllowCredit(false);
+      setFreshRemaining(null);
+      let cancelled = false;
+      void getStudentBalance(target.studentId)
+        .then(balance => {
+          if (cancelled || !balance) return;
+          const remaining = target.groupId
+            ? (balance.groups.find(g => g.groupId === target.groupId)?.remaining ?? 0)
+            : Math.max(0, balance.remaining);
+          setFreshRemaining(remaining);
+          setPayAmount(current => Math.min(current, remaining));
+        })
+        .catch(() => { /* الحفظ نفسه بيعيد القراءة ويرفض التجاوز */ });
+      return () => { cancelled = true; };
     }
   }, [target]);
 
   if (!target) return null;
 
   const saving = task.pending;
-  const remainingAfter = Math.max(0, target.remaining - (payAmount || 0));
+  const remaining = freshRemaining ?? target.remaining;
+  const remainingAfter = Math.max(0, remaining - (payAmount || 0));
+  const overRemaining = (payAmount || 0) > remaining + 0.001;
 
   async function handleCollect() {
     if (!target) return;
@@ -62,9 +82,20 @@ export default function QuickCollectDialog({
       notify.error('المبلغ يجب أن يكون أكبر من صفر');
       return;
     }
-    if (payAmount > target.remaining) {
-      notify.error(`المبلغ أكبر من المتبقي (${formatCurrency(target.remaining, settings?.currency)})`);
-      return;
+    // إعادة قراءة الرصيد قبل الحفظ مباشرة: لو اتحصّل من مكان تاني
+    // المبلغ ما يتسجلش تاني إلا بتأكيد صريح إنه رصيد دائن.
+    const balance = await getStudentBalance(target.studentId).catch(() => null);
+    if (balance) {
+      const current = target.groupId
+        ? (balance.groups.find(g => g.groupId === target.groupId)?.remaining ?? 0)
+        : Math.max(0, balance.remaining);
+      setFreshRemaining(current);
+      if (payAmount > current + 0.001 && !allowCredit) {
+        notify.error(current > 0
+          ? `المتبقي الحالي ${formatCurrency(current, settings?.currency)} بس — راجع المبلغ أو أكّد إن الزيادة رصيد دائن`
+          : 'مفيش متبقي حالياً — التحصيل ده اتسجل قبل كده');
+        return;
+      }
     }
 
     await task.run(async () => {
@@ -75,6 +106,7 @@ export default function QuickCollectDialog({
         date: payDate,
         notes: payNotes.trim() || undefined,
         method: payMethod,
+        allowCredit,
         collectedBy: user?.id,
         collectedByName: user?.username,
       });
@@ -98,7 +130,7 @@ export default function QuickCollectDialog({
         <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 text-sm">
           <div className="flex justify-between mb-1">
             <span className="text-gray-500">المتبقي على {target.groupName ? 'المجموعة' : 'الطالب'}</span>
-            <span className="font-bold text-red-600">{formatCurrency(target.remaining, settings?.currency)}</span>
+            <span className="font-bold text-red-600">{formatCurrency(remaining, settings?.currency)}</span>
           </div>
           <p className="text-xs text-gray-400">تقدر تحصّل الباقي كله أو جزء منه — والباقي يفضل ظاهر لحد ما يجيبه.</p>
         </div>
@@ -108,7 +140,7 @@ export default function QuickCollectDialog({
           <input
             type="number"
             min={0}
-            max={target.remaining}
+            max={allowCredit ? undefined : remaining}
             value={payAmount || ''}
             onChange={e => setPayAmount(+e.target.value)}
             className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -116,14 +148,14 @@ export default function QuickCollectDialog({
           <div className="flex flex-wrap gap-2 mt-2">
             <button
               type="button"
-              onClick={() => setPayAmount(target.remaining)}
+              onClick={() => setPayAmount(remaining)}
               className="px-3 py-1 text-xs rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
             >
               المتبقي كله
             </button>
             <button
               type="button"
-              onClick={() => setPayAmount(Math.round(target.remaining / 2))}
+              onClick={() => setPayAmount(Math.round(remaining / 2))}
               className="px-3 py-1 text-xs rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
             >
               نص المتبقي
@@ -168,6 +200,18 @@ export default function QuickCollectDialog({
             {METHOD_ORDER.map(method => <option key={method} value={method}>{METHOD_LABEL[method]}</option>)}
           </select>
         </label>
+
+        {overRemaining && (
+          <label className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-xl p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowCredit}
+              onChange={event => setAllowCredit(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>المبلغ أكبر من المتبقي الحالي — أكّد إن الزيادة رصيد دائن مقصود للطالب، مش تحصيل مكرر.</span>
+          </label>
+        )}
 
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-1">ملاحظات</label>

@@ -1,4 +1,6 @@
+import type { Course, Group } from './catalog';
 import type { ExpenseCategory, PaymentMethod, PaymentStatus, PaymentType } from './common';
+import type { Teacher } from './people';
 
 export interface Payment {
   id: string;
@@ -74,9 +76,50 @@ export interface CashSession {
   difference?: number;
   /** تفصيل المحصّل بكل طريقة وقت التقفيل (لقطة ثابتة) */
   byMethod?: Record<PaymentMethod, number>;
+  /**
+   * لقطة تقفيل كاملة محفوظة على الوردية — العرض والطباعة بعد القفل منها
+   * هي، مش من بيانات حية. شكلها يطابق DayTotals في lib/cashbox + العدّ.
+   */
+  closeSnapshot?: CashCloseSnapshot;
+  /** سجل إعادة فتح اليوم المقفول (سبب + أرقام القفل السابق) */
+  reopenLog?: CashReopenEntry[];
   notes?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** لقطة تقفيل الدرج الثابتة (نفس حقول DayTotals في lib/cashbox + المعدود والفرق) */
+export interface CashCloseSnapshot {
+  date: string;
+  collected: number;
+  byMethod: Record<PaymentMethod, number>;
+  paymentsCount: number;
+  refunds: number;
+  cashRefunds: number;
+  nonCashRefunds: number;
+  refundsByMethod: Record<PaymentMethod, number>;
+  expenses: number;
+  cashExpenses: number;
+  nonCashExpenses: number;
+  expensesByMethod: Record<PaymentMethod, number>;
+  netCollected: number;
+  expectedCash: number;
+  byCollector: { userId?: string; name: string; amount: number; count: number }[];
+  countedCash: number;
+  difference: number;
+}
+
+/** قيد إعادة فتح يوم مقفول — السبب إلزامي وأرقام القفل السابق محفوظة */
+export interface CashReopenEntry {
+  at: string;
+  by?: string;
+  byName?: string;
+  reason: string;
+  previousExpectedCash?: number;
+  previousCountedCash?: number;
+  previousDifference?: number;
+  previousClosedAt?: string;
+  previousClosedByName?: string;
 }
 
 /** عدّاد تسلسلي (ترقيم الإيصالات) */
@@ -100,6 +143,8 @@ export interface Expense {
   teacherId?: string;
   /** سند صرف مرتبط بكشف راتب؛ لا يُعدّل يدوياً من المصروفات */
   payrollId?: string;
+  /** سند صرف سلفة مدرس مرتبط بسجل السلفة؛ لا يُعدّل يدوياً من المصروفات */
+  advanceId?: string;
   /** المستخدم اللي سجّل المصروف */
   userId?: string;
   username?: string;
@@ -116,4 +161,26 @@ export interface Expense {
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;
+}
+
+/**
+ * دفتر دفعة استيراد (batch journal) — بيتخزن في counters وبيخلي الدفعة
+ * قابلة للتتبع والاستئناف والتراجع. النوع المعتمد هنا؛ خدمة الاستيراد
+ * بتستخدمه باسم ImportJournal.
+ */
+export interface ImportBatchJournal {
+  id: string;
+  kind: 'import-batch';
+  /** بصمة محتوى الملف + الخيارات المؤثرة */
+  fingerprint: string;
+  source: 'sheet' | 'table';
+  status: 'applying' | 'applied' | 'partial' | 'rolled-back';
+  /** منفّذ الاستيراد (إلزامي عند التنفيذ والتراجع) */
+  actorId?: string;
+  created: { teachers: string[]; courses: string[]; groups: string[]; students: string[] };
+  /** النسخ الأصلية قبل التعديل عشان التراجع يرجّعها زي ما كانت */
+  patched: { teachers: Teacher[]; courses: Course[]; groups: Group[] };
+  enrollmentIds: string[];
+  createdAt: string;
+  updatedAt: string;
 }

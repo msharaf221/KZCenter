@@ -10,7 +10,8 @@ import Modal from '../components/ui/Modal';
 import Pagination from '../components/ui/Pagination';
 import { useApp } from '../contexts/AppContext';
 import { useAuth } from '../contexts/AuthContext';
-import type { Expense, ExpenseCategory } from '../domain/models';
+import type { Expense, ExpenseCategory, PaymentMethod } from '../domain/models';
+import { METHOD_LABEL, METHOD_ORDER } from '../lib/cashbox';
 import { useCommandTask } from '../hooks/useCommandTask';
 import { usePageResource } from '../hooks/usePageResource';
 import { notify } from '../lib/notifications';
@@ -41,6 +42,7 @@ export default function ExpensesPage() {
     category: 'other' as ExpenseCategory,
     amount: 0, description: '',
     date: dayjs().format('YYYY-MM-DD'),
+    method: 'cash' as PaymentMethod,
   });
 
   const query = useCallback(() => loadExpensesList({ page, pageSize: PAGE_SIZE, search, categoryFilter }), [page, search, categoryFilter]);
@@ -51,13 +53,13 @@ export default function ExpensesPage() {
 
   function openAdd() {
     setEditing(null);
-    setForm({ category: 'other', amount: 0, description: '', date: dayjs().format('YYYY-MM-DD') });
+    setForm({ category: 'other', amount: 0, description: '', date: dayjs().format('YYYY-MM-DD'), method: 'cash' });
     setShowModal(true);
   }
   function openEdit(e: Expense) {
-    if (e.payrollId) { notify.error('سند صرف المرتب مرتبط بكشف معتمد ولا يُعدّل يدوياً'); return; }
+    if (e.payrollId || e.advanceId) { notify.error('سند صرف المرتب مرتبط بكشف معتمد ولا يُعدّل يدوياً'); return; }
     setEditing(e);
-    setForm({ category: e.category, amount: e.amount, description: e.description, date: e.date });
+    setForm({ category: e.category, amount: e.amount, description: e.description, date: e.date, method: e.method || 'cash' });
     setShowModal(true);
   }
 
@@ -154,17 +156,18 @@ export default function ExpensesPage() {
                     <th className="p-3 text-right text-xs font-semibold text-gray-600">الفئة</th>
                     <th className="p-3 text-right text-xs font-semibold text-gray-600">الوصف</th>
                     <th className="p-3 text-right text-xs font-semibold text-gray-600">المبلغ</th>
+                  <th className="p-3 text-right text-xs font-semibold text-gray-600">طريقة الصرف</th>
                     <th className="p-3 text-right text-xs font-semibold text-gray-600">التاريخ</th>
                     <th className="p-3 text-center text-xs font-semibold text-gray-600">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {loading ? (
-                    <tr><td colSpan={5} className="p-8 text-center">
+                    <tr><td colSpan={6} className="p-8 text-center">
                       <div className="animate-spin w-6 h-6 border-4 border-indigo-500 border-t-transparent rounded-full mx-auto" />
                     </td></tr>
                   ) : expenses.length === 0 ? (
-                    <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد مصروفات</td></tr>
+                    <tr><td colSpan={6} className="p-8 text-center text-gray-400">لا توجد مصروفات</td></tr>
                   ) : expenses.map(expense => (
                     <tr key={expense.id} className="hover:bg-gray-50 transition-colors">
                       <td className="p-3">
@@ -174,12 +177,13 @@ export default function ExpensesPage() {
                       </td>
                       <td className="p-3 text-sm text-gray-900">{expense.description}</td>
                       <td className="p-3 text-sm font-bold text-red-600">{formatCurrency(expense.amount, settings?.currency)}</td>
+                      <td className="p-3 text-sm text-gray-500">{METHOD_LABEL[expense.method || 'cash']}</td>
                       <td className="p-3 text-sm text-gray-500">{formatDate(expense.date)}</td>
                       <td className="p-3">
                         <div className="flex items-center justify-center gap-1">
-                          {expense.payrollId && can('payroll', 'view') && <Link to={`/payroll?teacher=${encodeURIComponent(expense.teacherId || '')}`} className="text-xs font-semibold text-indigo-600 hover:underline" title="سند صرف مرتبط بالمرتبات ولا يُعدّل يدوياً">كشف المرتب</Link>}
-                          {canWrite && !expense.payrollId && <button onClick={() => openEdit(expense)} className="p-1.5 rounded-lg hover:bg-yellow-50 text-yellow-600"><Edit2 size={14} /></button>}
-                          {canDelete && !expense.payrollId && <button onClick={() => setDeleteId(expense.id)} className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"><Trash2 size={14} /></button>}
+                          {(expense.payrollId || expense.advanceId) && can('payroll', 'view') && <Link to={`/payroll?teacher=${encodeURIComponent(expense.teacherId || '')}`} className="text-xs font-semibold text-indigo-600 hover:underline" title="سند صرف مرتبط بالمرتبات ولا يُعدّل يدوياً">كشف المرتب</Link>}
+                          {canWrite && !(expense.payrollId || expense.advanceId) && <button onClick={() => openEdit(expense)} className="p-1.5 rounded-lg hover:bg-yellow-50 text-yellow-600"><Edit2 size={14} /></button>}
+                          {canDelete && !(expense.payrollId || expense.advanceId) && <button onClick={() => setDeleteId(expense.id)} className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"><Trash2 size={14} /></button>}
                         </div>
                       </td>
                     </tr>
@@ -206,6 +210,14 @@ export default function ExpensesPage() {
             <input type="text" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })}
               className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               placeholder="وصف المصروف" />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">طريقة الصرف *</label>
+            <select value={form.method} onChange={e => setForm({ ...form, method: e.target.value as PaymentMethod })}
+              className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none bg-white">
+              {METHOD_ORDER.map(method => <option key={method} value={method}>{METHOD_LABEL[method]}</option>)}
+            </select>
+            <p className="text-[11px] text-gray-400 mt-1">النقدي بس بيخرج من الدرج؛ المحفظة والبنك بيتحسبوا منفصلين.</p>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

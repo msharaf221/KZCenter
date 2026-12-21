@@ -3,7 +3,7 @@
 // Electron API types
 interface ElectronAPI {
   backup: {
-    saveLocal: (data: string) => Promise<{ success: boolean; path?: string; filename?: string; error?: string }>;
+    saveLocal: (data: string, keepDays?: number) => Promise<{ success: boolean; path?: string; filename?: string; error?: string }>;
     restoreLocal: (filepath?: string) => Promise<{ success: boolean; data?: string; error?: string }>;
     listLocal: () => Promise<{
       success: boolean;

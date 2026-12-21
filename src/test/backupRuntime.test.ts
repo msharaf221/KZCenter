@@ -149,7 +149,9 @@ describe('explicit local-time backup scheduling', () => {
     const now = new Date(2026, 8, 24, 2, 0);
     const config = getBackupConfig();
     expect(isBackupDue(config, now)).toBe(true);
-    expect(isBackupDue(config, new Date(2026, 8, 24, 2, 1))).toBe(false);
+    // Catch-up: opening the app after the scheduled minute still runs today.
+    expect(isBackupDue(config, new Date(2026, 8, 24, 2, 1))).toBe(true);
+    expect(isBackupDue(config, new Date(2026, 8, 24, 1, 59))).toBe(false);
     expect(isBackupDue({ ...config, enabled: false }, now)).toBe(false);
     expect(isBackupDue({ ...config, lastBackupDate: new Date(2026, 8, 23, 23, 59).toISOString() }, now)).toBe(true);
     expect(isBackupDue({ ...config, lastBackupDate: new Date(2026, 8, 24, 0, 1).toISOString() }, now)).toBe(false);

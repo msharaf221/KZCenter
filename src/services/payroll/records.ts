@@ -2,17 +2,21 @@ import dayjs from 'dayjs';
 import { getDB } from '../../data/database';
 import { writeTransaction } from '../../data/transactions';
 import { readAll, readByIndex } from '../../data/readers';
-import type { Expense, PayrollRecord, TeacherAdvance } from '../../domain/models';
+import type { Expense, PaymentMethod, PayrollRecord, TeacherAdvance } from '../../domain/models';
 import { planAdvanceSettlement } from '../../domain/payroll/advances';
 import { isPayrollPeriod, isPercentageModel, PAY_MODEL_LABEL } from '../../domain/payroll/settings';
 import type { TeacherPayrollCalc } from '../../domain/payroll/types';
 import { generateId } from '../../lib/ids';
 import { round2 } from '../../lib/money';
+import { assertPayrollDayOpen, isPayrollMethod } from './dayGuard';
 
 // ==================== RECORDS ====================
 
 /**
- * اعتماد كشف الشهر كلقطة ثابتة. إعادة الاعتماد لا تغيّر كشفاً سابقاً ولا تكرر السلف.
+ * اعتماد كشف الشهر كلقطة ثابتة. إعادة الاعتماد بنفس الحساب ترجع الكشف
+ * نفسه (idempotent، ولا تكرر السلف)، لكن لو الحساب الحالي مختلف عن
+ * الكشف المعتمد (نسبة/سعر/سلف اتغيروا) الاعتماد بيقف بخطأ صريح بدل ما
+ * يرجّع الكشف القديم بصمت ويوهم إن الحساب الجديد اتعتمد.
  * القراءة والكتابة داخل معاملة واحدة، حتى لو اعتُمد الشهر من تبويبين معاً.
  */
 export async function savePayrollRecord(opts: {
@@ -43,7 +47,24 @@ export async function savePayrollRecord(opts: {
       .index('by-teacherPeriod')
       .getAll([opts.teacherId, opts.period]);
     const existing = records.find(r => !r.deleted);
-    if (existing) return existing;
+    if (existing) {
+      const net = round2(gross - deductions - advances);
+      const sameCalc =
+        existing.model === opts.calc.model &&
+        round2(existing.rate ?? 0) === round2(opts.calc.rate) &&
+        round2(existing.base) === round2(opts.calc.base) &&
+        round2(existing.gross) === round2(gross) &&
+        round2(existing.deductions) === round2(deductions) &&
+        round2(existing.advances) === round2(advances) &&
+        round2(existing.net) === net;
+      if (!sameCalc) {
+        throw new Error(
+          `يوجد كشف معتمد بالفعل لشهر ${opts.period} بصافي ${existing.net}، والحساب الحالي صافي ${net} — ` +
+            'لم يُستبدل الكشف القديم ولم يُعتمد الحساب الجديد؛ راجع الفرق (نسبة/سعر/سلف) قبل أي تعديل',
+        );
+      }
+      return existing;
+    }
 
     const now = new Date().toISOString();
     const net = round2(gross - deductions - advances);
@@ -97,12 +118,16 @@ export async function getPayrollForPeriod(period: string): Promise<PayrollRecord
 
 /**
  * صرف راتب (كلي أو جزئي) — بيسجّل سند صرف في المصروفات تلقائياً
- * عشان الأرباح والخسائر تبقى صحيحة من غير إدخال يدوي.
+ * بطريقة الصرف الفعلية (النقدي بس بيخرج من الدرج، وغير النقدي يظهر
+ * منفصلاً في تقفيل اليوم) عشان الأرباح والدرج يبقوا صح من غير إدخال
+ * يدوي. تاريخ يوم درج مقفول ممنوع بنفس قاعدة cashbox.
  */
 export async function payPayroll(opts: {
   payrollId: string;
   amount?: number;
   date?: string;
+  /** طريقة الصرف — الافتراضي نقدي (السلوك التاريخي) */
+  method?: PaymentMethod;
   userId?: string;
   username?: string;
   autoExpense?: boolean;
@@ -111,6 +136,8 @@ export async function payPayroll(opts: {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !dayjs(date).isValid() || dayjs(date).format('YYYY-MM-DD') !== date) {
     return { success: false, error: 'تاريخ الصرف غير صحيح' };
   }
+  const method = opts.method ?? 'cash';
+  if (!isPayrollMethod(method)) return { success: false, error: 'طريقة صرف الراتب غير صحيحة' };
   if (
     opts.amount !== undefined &&
     (!Number.isFinite(opts.amount) ||
@@ -122,7 +149,8 @@ export async function payPayroll(opts: {
   }
 
   try {
-    return await writeTransaction(['payroll', 'expenses', 'teacher_advances'], async tx => {
+    return await writeTransaction(['payroll', 'expenses', 'teacher_advances', 'cashbox_sessions'], async tx => {
+      await assertPayrollDayOpen(tx, date);
       const record: PayrollRecord | undefined = await tx.objectStore('payroll').get(opts.payrollId);
       if (!record || record.deleted) throw new Error('سجل الراتب غير موجود');
       const remaining = round2(record.net - record.paidAmount);
@@ -150,7 +178,7 @@ export async function payPayroll(opts: {
           payrollId: record.id,
           userId: opts.userId,
           username: opts.username,
-          method: 'cash',
+          method,
           createdAt: now,
           updatedAt: now,
         } satisfies Expense);

@@ -8,6 +8,8 @@ import { importAllData } from '../backupService';
 import { requirePermission, type Actor } from '../commands/access';
 import { claimBackupOperation, finishBackupOperation } from './state';
 
+export const MAX_BACKUP_FILE_BYTES = 100 * 1024 * 1024;
+
 /** Legacy transport API. The UI uses the permission/confirmation command below. */
 export async function restoreBackup(source: 'local' | 'file', fileContent?: string): Promise<boolean> {
   if (!claimBackupOperation('restoring')) {
@@ -22,6 +24,7 @@ export async function restoreBackup(source: 'local' | 'file', fileContent?: stri
       text = result.data;
     }
     requireRule(text, 'لم يتم اختيار ملف');
+    requireRule(new Blob([text]).size <= MAX_BACKUP_FILE_BYTES, 'ملف النسخة الاحتياطية أكبر من الحد المسموح');
     const parsed: unknown = JSON.parse(text);
     planBackupImport(parsed, [...BACKUP_STORES, 'users'], DB_VERSION, true);
     await importAllData(parsed as Record<string, unknown>);
@@ -32,6 +35,7 @@ export async function restoreBackup(source: 'local' | 'file', fileContent?: stri
       notify.warning('تمت الاستعادة لكن تعذّر حفظ سجل العملية.');
     }
     notify.success('تم استعادة النسخة الاحتياطية بنجاح');
+    notify.warning('الاستعادة محلية فقط: لم يُنشر أي حذف أو استبدال إلى السحابة. راجع الحالة من إعدادات النسخ الاحتياطي قبل أي مزامنة يدوية.');
     return true;
   } catch (error) {
     console.error('Restore failed:', error);

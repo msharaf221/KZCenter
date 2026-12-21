@@ -32,6 +32,7 @@ import {
   matchSubjectId, subjectPrice,
 } from './subjects';
 import type { SubjectId, SubjectPrices } from '../domain/subject';
+import { requireSessionPermission, type Actor } from '../services/commands/access';
 
 export interface SubjectSyncOptions {
   /** إنشاء كورس لكل مادة ناقصة (عشان تقدر تفتح مجموعات عليها فوراً) */
@@ -42,6 +43,8 @@ export interface SubjectSyncOptions {
   updateUnpaidInstallments?: boolean;
   /** أسعار مخصّصة (لو مش متمررة بتتقرا من الإعدادات) */
   prices?: SubjectPrices | null;
+  /** actor صريح؛ غيابه بيتحقق من جلسة الدخول المحلية */
+  actor?: Actor;
 }
 
 export interface SubjectSyncReport {
@@ -58,7 +61,7 @@ export interface SubjectSyncReport {
   prices: { id: SubjectId; name: string; price: number; courses: number; groups: number }[];
 }
 
-const DEFAULT_OPTS: Required<Omit<SubjectSyncOptions, 'prices'>> = {
+const DEFAULT_OPTS: Required<Omit<SubjectSyncOptions, 'prices' | 'actor'>> = {
   createMissingCourses: false,
   applyPrices: false,
   updateUnpaidInstallments: false,
@@ -100,6 +103,13 @@ export function guessCourseSubject(
  * بيرجّع تقرير مفصّل يتعرض للمستخدم.
  */
 export async function syncSubjects(options: SubjectSyncOptions = {}): Promise<SubjectSyncReport> {
+  // تطبيق أسعار/أقساط = إعدادات وفلوس (مسؤول بس)؛ الربط الأكاديمي لوحده
+  // يكفيه courses:edit (مشرف). الصلاحية مفروضة هنا مش في أزرار الواجهة.
+  if (options.applyPrices || options.updateUnpaidInstallments || options.prices) {
+    requireSessionPermission(options.actor, 'settings', 'edit');
+  } else {
+    requireSessionPermission(options.actor, 'courses', 'edit');
+  }
   const opts = { ...DEFAULT_OPTS, ...options };
   const prices = options.prices
     ? SUBJECTS.reduce((acc, s) => {

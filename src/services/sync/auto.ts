@@ -1,15 +1,19 @@
 import { getSupabaseConfigured } from '../../data/cloud/client';
 import {
+  getDeadLetterSyncOutboxCount,
   getSyncOutboxCount,
   readSyncOutboxBatch,
   subscribeSyncOutbox,
 } from '../../data/syncOutbox';
+import { cloudSignOut, hasLocalSession } from '../cloud/session';
 import { flushSyncOutbox, type OutboxSyncReport } from './outbox';
 
-export type AutoSyncPhase = 'disabled' | 'idle' | 'syncing' | 'online' | 'offline' | 'error';
+export type AutoSyncPhase = 'disabled' | 'locked' | 'idle' | 'syncing' | 'online' | 'offline' | 'error';
 export interface AutoSyncStatus {
   phase: AutoSyncPhase;
   pending: number;
+  /** صفوف مركونة في dead-letter محتاجة تدخل/إعادة محاولة يدوية */
+  deadLetter: number;
   lastSyncedAt: string | null;
   lastError: string | null;
 }
@@ -21,6 +25,7 @@ const listeners = new Set<(status: AutoSyncStatus) => void>();
 let status: AutoSyncStatus = {
   phase: 'idle',
   pending: 0,
+  deadLetter: 0,
   lastSyncedAt: readLastSyncedAt(),
   lastError: null,
 };
@@ -29,6 +34,8 @@ let scheduled: ReturnType<typeof setTimeout> | null = null;
 let poller: ReturnType<typeof setInterval> | null = null;
 let unsubscribeOutbox: (() => void) | null = null;
 let running: Promise<void> | null = null;
+/** آخر حالة دخول محلي شفناها — الانتقال لخروج بينهي جلسة السحابة */
+let hadLocalSession = false;
 
 function readLastSyncedAt(): string | null {
   try {
@@ -55,11 +62,16 @@ export function subscribeAutoSyncStatus(listener: (status: AutoSyncStatus) => vo
   return () => listeners.delete(listener);
 }
 
-/** Start once in the desktop renderer. Every writer shares the durable IndexedDB outbox. */
+/**
+ * Start once in the desktop renderer. Every writer shares the durable
+ * IndexedDB outbox. المزامنة ما بتشتغلش قبل الدخول المحلي: شاشة الدخول
+ * ما تدفعش بيانات، والخروج المحلي بينهي جلسة السحابة ويمسح توكنها.
+ */
 export function startAutoSync(): () => void {
   if (typeof window === 'undefined') return () => {};
   if (started) return stopAutoSync;
   started = true;
+  hadLocalSession = hasLocalSession();
 
   const schedule = (delay = DEBOUNCE_MS) => {
     if (scheduled) clearTimeout(scheduled);
@@ -84,6 +96,7 @@ export function startAutoSync(): () => void {
   poller = setInterval(() => schedule(0), POLL_INTERVAL_MS);
 
   if (!getSupabaseConfigured()) publish({ phase: 'disabled', lastError: null });
+  else if (!hadLocalSession) publish({ phase: 'locked', lastError: null });
   else if (!navigator.onLine) publish({ phase: 'offline' });
   else schedule(0);
   void refreshPending();
@@ -109,12 +122,30 @@ export function stopAutoSync(): void {
 }
 
 async function refreshPending(): Promise<void> {
-  try { publish({ pending: await getSyncOutboxCount() }); }
-  catch (error) { publish({ lastError: String(error) }); }
+  try {
+    publish({
+      pending: await getSyncOutboxCount(),
+      deadLetter: await getDeadLetterSyncOutboxCount().catch(() => status.deadLetter),
+    });
+  } catch (error) { publish({ lastError: String(error) }); }
 }
 
 async function runSync(): Promise<void> {
   if (running) return running;
+  const localSession = hasLocalSession();
+  if (hadLocalSession && !localSession) {
+    // خروج محلي (أو انتهاء جلسة): جلسة السحابة تنتهي وتوكنها يتمسح،
+    // فما تفضلش جلسة مركز شغالة على جهاز خرج منه المستخدم.
+    hadLocalSession = false;
+    await cloudSignOut().catch(() => {});
+    publish({ phase: 'locked', lastError: null, pending: await getSyncOutboxCount().catch(() => status.pending) });
+    return;
+  }
+  hadLocalSession = localSession;
+  if (!localSession) {
+    publish({ phase: getSupabaseConfigured() ? 'locked' : 'disabled', pending: await getSyncOutboxCount().catch(() => status.pending) });
+    return;
+  }
   if (!getSupabaseConfigured()) {
     publish({ phase: 'disabled', pending: await getSyncOutboxCount().catch(() => status.pending) });
     return;
@@ -151,7 +182,10 @@ async function runSyncOnce(): Promise<void> {
   publish({
     phase: report.ok ? 'online' : 'error',
     pending,
-    lastError: report.errors[0] || null,
+    deadLetter: await getDeadLetterSyncOutboxCount().catch(() => status.deadLetter),
+    lastError: report.deadLettered
+      ? `${report.deadLettered} صف اتركن في dead-letter بعد فشل متكرر — راجع الإعدادات → التخزين السحابي. ${report.errors[0] || ''}`.trim()
+      : report.errors[0] || null,
   });
 
   // Drain a larger offline backlog in bounded requests without waiting for the poll interval.

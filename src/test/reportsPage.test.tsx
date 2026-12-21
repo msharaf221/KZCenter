@@ -23,6 +23,7 @@ vi.mock('recharts', async importOriginal => ({
 }));
 
 beforeEach(async () => {
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
   vi.restoreAllMocks();
   vi.spyOn(payroll, 'calcGroupProfitability').mockResolvedValue([]);
   for (const store of ['students', 'teachers', 'groups', 'courses', 'payments', 'refunds', 'expenses', 'installments'] as const) {

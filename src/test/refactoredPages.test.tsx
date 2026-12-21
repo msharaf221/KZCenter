@@ -132,7 +132,7 @@ describe('student editor extraction', () => {
     await user.click(screen.getByRole('button', { name: /إضافة طالب/ }));
     const dialog = screen.getByRole('dialog', { name: 'إضافة طالب جديد' });
     await user.type(within(dialog).getByPlaceholderText('أدخل اسم الطالب'), 'طالب اختبار إضافي');
-    await user.type(within(dialog).getByPlaceholderText('إلزامي'), '01000000000');
+    await user.type(within(dialog).getByPlaceholderText('إلزامي'), '01012345678');
     expect(within(dialog).getByText(/فيه طالب بنفس رقم ولي الأمر/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('checkbox', { name: /مجموعة رياضيات تجريبية/ }));
     await user.click(within(dialog).getByRole('button', { name: 'المبلغ كله' }));
@@ -164,7 +164,7 @@ describe('payment form and reversal dialogs', () => {
     await user.type(within(dialog).getByRole('searchbox'), 'طالب تجريبي أول');
     await user.click(within(dialog).getByRole('button', { name: /طالب تجريبي أول/ }));
     await within(dialog).findByText('المطلوب');
-    expect(await within(dialog).findByText(/TEST-\d{4}-0000/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/TEST-\d{4}-0001/)).toBeInTheDocument();
     const amount = control(dialog, 'المبلغ *');
     await user.clear(amount);
     await user.type(amount, '50');

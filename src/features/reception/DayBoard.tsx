@@ -8,6 +8,8 @@ interface DayBoardProps {
   todayKey: string;
   currency?: string;
   showMoney: boolean;
+  /** صافي محصّل اليوم كله (كل المجموعات والبنود ناقص الاستردادات) من استعلام اللوحة */
+  collectedTodayNet?: number;
 }
 
 type SessionState = 'done' | 'live' | 'missed' | 'upcoming';
@@ -30,10 +32,10 @@ const STATE_CHIP: Record<SessionState, { label: string; tone: string }> = {
 };
 
 /** لوحة اليوم: خط زمني لحصص النهاردة، حالة الحضور، وعمود الفلوس. */
-export default function DayBoard({ todayGroups, todayKey, currency, showMoney }: DayBoardProps) {
+export default function DayBoard({ todayGroups, todayKey, currency, showMoney, collectedTodayNet }: DayBoardProps) {
   const now = dayjs().format('HH:mm');
   const recorded = todayGroups.filter(group => group.attendance.recorded).length;
-  const collected = todayGroups.reduce((sum, group) => sum + group.collectedToday, 0);
+  const collected = collectedTodayNet ?? todayGroups.reduce((sum, group) => sum + group.collectedToday, 0);
 
   return (
     <section className="kz-card overflow-hidden">
@@ -49,7 +51,7 @@ export default function DayBoard({ todayGroups, todayKey, currency, showMoney }:
         <div className="flex items-center gap-2">
           {showMoney && (
             <span className="kz-chip" data-tone="ok">
-              محصّل النهاردة {formatCurrency(collected, currency)}
+              صافي محصّل النهاردة {formatCurrency(collected, currency)}
             </span>
           )}
           <span className="kz-chip" data-tone="muted">

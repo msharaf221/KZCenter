@@ -2,8 +2,9 @@ import { AlertTriangle, CheckCircle, Clock, HardDrive, XCircle } from 'lucide-re
 import { backupOverdue } from '../../../domain/backup/schedule';
 import type { BackupConfig } from '../../../domain/backup/settings';
 
-export default function BackupStatusCard({ config, dataSize, schedulerActive }: {
+export default function BackupStatusCard({ config, dataSize, schedulerActive, restorePendingSync, onAcknowledgeRestore }: {
   config: BackupConfig; dataSize: string; schedulerActive: boolean;
+  restorePendingSync?: string | null; onAcknowledgeRestore?: () => void;
 }) {
   const statusColor = config.lastBackupStatus === 'success' ? 'text-green-600' : config.lastBackupStatus === 'error' ? 'text-red-600' : 'text-gray-400';
   const statusIcon = config.lastBackupStatus === 'success' ? <CheckCircle size={18} /> : config.lastBackupStatus === 'error' ? <XCircle size={18} /> : <Clock size={18} />;
@@ -53,6 +54,25 @@ export default function BackupStatusCard({ config, dataSize, schedulerActive }: 
           <p className="text-sm text-yellow-700">
             النسخ الاحتياطي متأخر! آخر نسخة كانت منذ أكثر من 24 ساعة.
           </p>
+        </div>
+      )}
+
+      {restorePendingSync && (
+        <div className="p-3 bg-amber-50 rounded-xl border border-amber-100 mb-4">
+          <p className="text-sm text-amber-800 font-medium flex items-center gap-2">
+            <AlertTriangle size={16} />
+            توجد استعادة محلية بانتظار المراجعة ({new Date(restorePendingSync).toLocaleString('ar-EG')}).
+          </p>
+          <p className="text-xs text-amber-700 mt-1">
+            لم يُنشر حذف أو استبدال هذه الاستعادة إلى السحابة، حتى لا تمسح نسخة قديمة بيانات أحدث.
+            راجع البيانات أولاً، ثم أكّد المراجعة. أي رفع للسحابة بعد ذلك قرار يدوي منك.
+          </p>
+          {onAcknowledgeRestore && (
+            <button onClick={onAcknowledgeRestore}
+              className="mt-2 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-medium">
+              راجعت البيانات المستعادة
+            </button>
+          )}
         </div>
       )}
 

@@ -12,6 +12,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { FieldKey } from '../domain/imports/types';
+import ImportPreviewPanel from '../features/imports/ImportPreviewPanel';
 import { useTableImport } from '../features/imports/useTableImport';
 import { getContrastColor } from '../lib/utils';
 import Modal from './ui/Modal';
@@ -48,7 +49,7 @@ const FIELD_LABELS: Record<FieldKey, string> = {
  * بعد الاستيراد بيتعمل ربط تلقائي للناقص + فحص جودة شامل.
  */
 export default function DataImportDialog({ open, onClose, onDone }: Props) {
-  const { primaryColor, canRepair, repairDialog, fileRef, fileName, parsed, parsing, busy, progress, report, quality, fixing, prices, showAllRows, setShowAllRows, opts, setOpts, handleFile, runImport, runAutoFix, percent, subjectRows, withoutSubject, visibleRows } = useTableImport(open, onDone);
+  const { primaryColor, canRepair, repairDialog, fileRef, fileName, parsed, parsing, busy, progress, report, preview, quality, fixing, prices, showAllRows, setShowAllRows, opts, setOpts, handleFile, runImport, runAutoFix, percent, subjectRows, withoutSubject, visibleRows } = useTableImport(open, onDone);
   return (
     <Modal isOpen={open} onClose={busy || fixing ? () => { } : onClose} title="استيراد داتا (Excel / CSV / JSON)" size="xl">
       {repairDialog}
@@ -246,6 +247,14 @@ export default function DataImportDialog({ open, onClose, onDone }: Props) {
           </>
         )}
 
+        {parsed && !report && (
+          <ImportPreviewPanel
+            preview={preview}
+            confirmRevive={!!opts.confirmRevive}
+            onConfirmReviveChange={value => setOpts(o => ({ ...o, confirmRevive: value }))}
+          />
+        )}
+
         {/* ---------- التقدم ---------- */}
         {progress && (
           <div className="space-y-1">
@@ -274,6 +283,20 @@ export default function DataImportDialog({ open, onClose, onDone }: Props) {
               <span>تسجيلات: {report.enrollmentsCreated}</span>
               <span>أسعار خاصة: {report.priceOverrides}</span>
             </div>
+            <div className="text-xs text-gray-500">
+              دفعة الاستيراد: {report.batchId.slice(0, 8)} · بصمة الملف: {report.fingerprint}
+              {report.alreadyImported ? ' · نفس الملف اتستورد قبل كده' : ''}
+            </div>
+            {report.ambiguousStudents.length > 0 && (
+              <div className="text-xs text-amber-800">
+                اتوقف لمراجعة يدوية (هوية غامضة): {report.ambiguousStudents.join('، ')}
+              </div>
+            )}
+            {report.revivalSkipped.length > 0 && (
+              <div className="text-xs text-amber-800">
+                ما اتعادش تسجيل منسحبين/منتهين: {report.revivalSkipped.join('، ')}
+              </div>
+            )}
             {report.subjectsUsed.length > 0 && (
               <div className="text-xs pt-1">
                 المواد: {report.subjectsUsed.map(s => `${s.name} (${s.groups} مجموعة · ${s.students} طالب · ${s.price})`).join(' · ')}
@@ -368,7 +391,7 @@ export default function DataImportDialog({ open, onClose, onDone }: Props) {
           className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">
           {report ? 'إغلاق' : 'إلغاء'}
         </button>
-        <button onClick={runImport} disabled={!parsed || busy || fixing}
+        <button onClick={runImport} disabled={!parsed || busy || fixing || (preview?.missingPermissions.length ?? 0) > 0}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-40"
           style={{ backgroundColor: primaryColor, color: getContrastColor(primaryColor) }}>
           <Upload size={16} />

@@ -15,6 +15,74 @@ ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS voided_at TEXT;
 ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS void_reason TEXT;
 ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS voided_by TEXT;
 
+-- Client columns beyond payments (settings/students/cashbox/counters and
+-- tombstone stamps) so delta sync upserts match the client allowlist even
+-- when this migration is applied alone on an older project. Idempotent.
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS school TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS grade_level TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS parent_name TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS code TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS sibling_ids TEXT[] DEFAULT '{}';
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS sessions_per_month INTEGER;
+ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS group_id TEXT;
+ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS recurring TEXT;
+ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS attachment TEXT;
+ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS attachment_name TEXT;
+ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS reference TEXT;
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS price_override DECIMAL(12,2);
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS discount_amount DECIMAL(12,2);
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS discount_percent DECIMAL(12,2);
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS discount_reason TEXT;
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS is_trial BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS renewal_count INTEGER DEFAULT 0;
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS renewed_at TEXT;
+ALTER TABLE public.enrollments ADD COLUMN IF NOT EXISTS renewals JSONB DEFAULT '[]';
+ALTER TABLE public.cashbox_sessions ADD COLUMN IF NOT EXISTS close_snapshot JSONB;
+ALTER TABLE public.cashbox_sessions ADD COLUMN IF NOT EXISTS reopen_log JSONB DEFAULT '[]';
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS kind TEXT;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS fingerprint TEXT;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS status TEXT;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS actor_id TEXT;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS created JSONB;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS patched JSONB;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS enrollment_ids JSONB;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS batch_id TEXT;
+ALTER TABLE public.counters ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS due_day_of_month INTEGER;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS grace_days INTEGER;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS sessions_per_month INTEGER;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS subject_prices JSONB;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS receipt_prefix TEXT;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS receipt_footer TEXT;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS receipt_layout TEXT;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS logo TEXT;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS notify_upcoming_due BOOLEAN DEFAULT TRUE;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS upcoming_due_days INTEGER;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS low_stock_threshold INTEGER;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS custom_subjects JSONB;
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY[
+    'students','teachers','courses','groups','payments','attendance','expenses',
+    'exams','grades','inventory','inventory_transactions','enrollments','installments',
+    'refunds','payroll','teacher_advances','cashbox_sessions','waitlist'
+  ])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted BOOLEAN DEFAULT FALSE', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_at TEXT', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS deleted_by TEXT', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()', t);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()', t);
+    END IF;
+  END LOOP;
+END $$;
+
 -- One Supabase Auth identity belongs to one center. The old center account can
 -- continue using its own auth.uid() as the tenant id; owners map to that tenant.
 CREATE TABLE IF NOT EXISTS public.center_memberships (
@@ -70,6 +138,7 @@ AS $$
     EXISTS (
       SELECT 1 FROM public.center_memberships cm
       WHERE cm.user_id = auth.uid() AND cm.tenant_id = target_tenant
+        AND cm.role IN ('owner', 'center_sync', 'admin')
     )
     OR (
       target_tenant = auth.uid()
@@ -157,8 +226,8 @@ DECLARE
   tables TEXT[] := ARRAY[
     'students','teachers','courses','groups','payments','attendance','expenses',
     'exams','grades','inventory','inventory_transactions','enrollments','installments',
-    'refunds','payroll','teacher_advances','cashbox_sessions','message_templates',
-    'message_logs','waitlist','audit_logs','counters','settings','backups'
+    'refunds','payroll','teacher_advances','cashbox_sessions',
+    'waitlist','audit_logs','counters','settings','backups'
   ];
 BEGIN
   FOREACH table_name IN ARRAY tables LOOP
@@ -169,10 +238,19 @@ BEGIN
     LOOP
       EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', policy_name, table_name);
     END LOOP;
-    EXECUTE format(
-      'CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (public.can_read_center(tenant_id))',
-      table_name || '_center_read', table_name
-    );
+    -- backups snapshots are not owner-mobile data: SELECT only for the
+    -- sync/admin identity, not the read-only owner role.
+    IF table_name = 'backups' THEN
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (public.can_write_center(tenant_id))',
+        table_name || '_center_read', table_name
+      );
+    ELSE
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (public.can_read_center(tenant_id))',
+        table_name || '_center_read', table_name
+      );
+    END IF;
     EXECUTE format(
       'CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (public.can_write_center(tenant_id))',
       table_name || '_center_insert', table_name
@@ -186,6 +264,26 @@ BEGIN
       table_name || '_center_delete', table_name
     );
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO authenticated', table_name);
+  END LOOP;
+END $$;
+
+-- WhatsApp legacy tables and the local users table stay locked: RLS with
+-- no policies and no grants, existing rows preserved but unreachable.
+DO $$
+DECLARE t TEXT; policy_name TEXT;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY['users','message_templates','message_logs'])
+  LOOP
+    IF to_regclass('public.' || t) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+      FOR policy_name IN
+        SELECT p.policyname FROM pg_policies p
+        WHERE p.schemaname = 'public' AND p.tablename = t
+      LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', policy_name, t);
+      END LOOP;
+      EXECUTE format('REVOKE ALL ON public.%I FROM anon, authenticated', t);
+    END IF;
   END LOOP;
 END $$;
 
@@ -329,4 +427,5 @@ COMMIT;
 -- INSERT INTO public.center_memberships (user_id, tenant_id, role)
 -- VALUES ('OWNER_AUTH_USER_UUID', 'CENTER_SYNC_AUTH_USER_UUID', 'owner')
 -- ON CONFLICT (user_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, role = EXCLUDED.role;
--- The owner role can SELECT center data but cannot INSERT, UPDATE, or DELETE.
+-- The owner role can SELECT center data (except backups snapshots) but cannot INSERT, UPDATE, or DELETE.
+-- Other membership roles (accountant/secretary/supervisor/teacher) get no direct SELECT.

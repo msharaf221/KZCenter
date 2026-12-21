@@ -1,6 +1,7 @@
 import { readExcelSheets } from '../../data/files/excel';
 import { parseSheetRows } from '../../domain/imports/matrixParser';
-import { foldArabic, normalize } from '../../domain/imports/normalization';
+import { incomingIdentityKey } from '../../domain/imports/identity';
+import { normalize } from '../../domain/imports/normalization';
 import { looksLikeTable } from '../../domain/imports/tableHeaders';
 import { parseTable, rowsFromCsv, rowsFromJson } from '../../domain/imports/tableParser';
 import type { SheetParseResult, TableParseResult } from '../../domain/imports/types';
@@ -83,7 +84,11 @@ export async function parseAnyTable(file: {
     warnings: [...new Set(usable.flatMap(p => p.warnings))],
     looksLikeTable: true,
   };
-  merged.uniqueStudents = new Set(merged.records.map(r => foldArabic(r.studentName.toLowerCase()))).size;
+  merged.uniqueStudents = new Set(
+    merged.records.map(r =>
+      incomingIdentityKey({ name: r.studentName, studentPhone: r.studentPhone, parentPhone: r.parentPhone }),
+    ),
+  ).size;
 
   return merged;
 }

@@ -3,14 +3,25 @@ chcp 65001 >nul
 title EduCenter Pro Launcher
 cd /d "%~dp0"
 
-:: 1. تشغيل سيرفر النظام في الخلفية بصمت تام بدون أي نافذة سوداء
-powershell -WindowStyle Hidden -Command "Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c npm run dev'"
+:: المنتج = بناء ثابت (dist) يخدمه vite preview على 127.0.0.1 فقط.
+:: ممنوع تشغيل Vite dev server كمنتج أو فتحه على الشبكة المحلية.
+if not exist "dist\index.html" (
+  echo جارٍ بناء النسخة الثابتة لأول مرة...
+  call npm run build
+  if errorlevel 1 (
+    echo فشل البناء. راجع الأخطاء أعلاه.
+    pause
+    exit /b 1
+  )
+)
 
-:: 2. الانتظار ثانيتين للتأكد من قيام السيرفر المحلي
-timeout /t 2 /nobreak >nul
+:: تشغيل خادم المعاينة المحلي في الخلفية بصمت (loopback فقط، بلا أي endpoint كتابة)
+powershell -WindowStyle Hidden -Command "Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c npx vite preview --host 127.0.0.1 --port 4173 --strictPort'"
 
-:: 3. فتح النظام في نافذة تطبيق مستقلة بدون شريط متصفح (Edge App Mode أو Chrome أو المتصفح الافتراضي)
-start msedge --app=http://localhost:5173 2>nul || start chrome --app=http://localhost:5173 2>nul || start http://localhost:5173
+:: الانتظار حتى يستجيب الخادم المحلي (بحد أقصى ~15 ثانية)
+powershell -Command "$deadline=(Get-Date).AddSeconds(15); while((Get-Date) -lt $deadline){ try{ Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:4173' -TimeoutSec 1 | Out-Null; break }catch{ Start-Sleep -Milliseconds 500 } }"
 
-:: 4. إغلاق وإنهاء نافذة الـ CMD فوراً
+:: فتح النظام في نافذة تطبيق مستقلة
+start msedge --app=http://127.0.0.1:4173 2>nul || start chrome --app=http://127.0.0.1:4173 2>nul || start http://127.0.0.1:4173
+
 exit

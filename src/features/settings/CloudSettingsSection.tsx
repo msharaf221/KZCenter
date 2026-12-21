@@ -1,20 +1,22 @@
 import { CheckCircle, Cloud, Download, Eye, EyeOff, Loader2, RefreshCw, Save, Upload, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useApp } from '../../contexts/AppContext';
-import { isSupabaseConfigured } from '../../data/cloud/client';
-import { clearCloudAccount, clearSupabaseConfig, getCloudAccount, getStoredSupabaseConfig, saveCloudAccount, saveSupabaseConfig } from '../../data/cloud/config';
+import { clearSupabaseClient, getSupabaseConfigured, getSupabaseProjectUrl, isCurrentSupabaseConfig, reinitializeSupabase } from '../../data/cloud/client';
+import { clearCloudAccount, clearSupabaseConfig, getCloudAccount, getStoredSupabaseConfig, normalizeSupabaseUrl, purgeSupabaseAuthTokens, saveSupabaseConfig } from '../../data/cloud/config';
+import { retryDeadLetterSyncOutbox } from '../../data/syncOutbox';
 import { SQL_SCHEMA } from '../../data/cloud/schema';
 import type { SyncReport } from '../../domain/sync/report';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { notify } from '../../lib/notifications';
 import { getContrastColor, validateEmail } from '../../lib/utils';
 import { testSupabaseConnection } from '../../services/cloud/connection';
-import { signInToCloud } from '../../services/cloud/session';
+import { cloudSignOut, signInToCloud } from '../../services/cloud/session';
 import { syncCloudToLocal, syncLocalToCloud } from '../../services/sync/actions';
 import { getAutoSyncStatus, subscribeAutoSyncStatus, type AutoSyncStatus } from '../../services/sync/auto';
 
 export default function CloudSettingsSection({ primaryColor }: { primaryColor: string }) {
-  const { isCloudEnabled } = useApp();
+  // حالة محلية حية: إعداد السحابة أول مرة أو تغيير المشروع ينعكس فوراً
+  // من غير إعادة تحميل الصفحة.
+  const [isCloudEnabled, setIsCloudEnabled] = useState(() => getSupabaseConfigured());
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [syncReport, setSyncReport] = useState<SyncReport | null>(null);
   const [autoSyncStatus, setAutoSyncStatus] = useState<AutoSyncStatus>(() => getAutoSyncStatus());
@@ -46,6 +48,29 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
     // البريد بس هو اللي محفوظ؛ كلمة المرور مش بتتخزن على الجهاز
     setCloudEmail(getCloudAccount().email);
   }, []);
+  /**
+   * تجهيز العميل بالإعدادات المدخلة: لو المشروع/المفتاح اتغيّروا، جلسة
+   * المشروع القديم بتنتهي وتوكنها يتمسح قبل ما العميل الجديد يشتغل،
+   * فالاختبار/الحفظ دايماً على المشروع المدخل مش القديم.
+   */
+  async function applyConfig(): Promise<boolean> {
+    const url = normalizeSupabaseUrl(supabaseUrl);
+    const key = supabaseKey.trim();
+    if (!isCurrentSupabaseConfig(url, key)) {
+      const previousUrl = getSupabaseProjectUrl();
+      await cloudSignOut();
+      if (previousUrl && previousUrl !== url) purgeSupabaseAuthTokens(previousUrl);
+      clearCloudAccount();
+    }
+    saveSupabaseConfig(url, key);
+    if (!reinitializeSupabase(url, key)) {
+      notify.error('رابط Supabase أو المفتاح غير صالح');
+      return false;
+    }
+    setIsCloudEnabled(true);
+    return true;
+  }
+
   async function handleTestConnection() {
     if (!supabaseUrl || !supabaseKey) {
       notify.error('يرجى إدخال URL و Anon Key');
@@ -58,9 +83,10 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
     setTestingConnection(true);
     setConnectionStatus('idle');
     try {
-      // نحفظ الـ URL والمفتاح، وبعدين نسجّل دخول بحساب المركز (كلمة المرور مش بتتخزن)
-      saveSupabaseConfig(supabaseUrl, supabaseKey);
-      saveCloudAccount(cloudEmail.trim());
+      if (!(await applyConfig())) {
+        setConnectionStatus('error');
+        return;
+      }
       const signed = await signInToCloud(cloudEmail, cloudPassword);
       if (!signed.ok) {
         setConnectionStatus('error');
@@ -70,7 +96,7 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
       const success = await testSupabaseConnection();
       setConnectionStatus(success ? 'success' : 'error');
       if (success) {
-        notify.success('الاتصال بـ Supabase ناجح! 🎉');
+        notify.success('الاتصال بـ Supabase ناجح!');
       } else {
         notify.error('فشل الاتصال. تأكد من صحة البيانات.');
       }
@@ -95,42 +121,44 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
       notify.error('بريد الحساب السحابي غير صحيح');
       return;
     }
-    saveSupabaseConfig(supabaseUrl, supabaseKey);
-    saveCloudAccount(cloudEmail.trim());
+    if (!(await applyConfig())) return;
     const signed = await signInToCloud(cloudEmail, cloudPassword);
     setCloudPassword('');
     if (!signed.ok) {
       notify.error(signed.error || 'تم حفظ الإعدادات لكن تسجيل الدخول للسحابة فشل.');
       return;
     }
-    notify.success('تم حفظ إعدادات Supabase وتسجيل الدخول. كلمة المرور مش محفوظة على الجهاز. يُنصح بإعادة تحميل الصفحة.');
-    // سؤال إعادة التحميل — نافذة React بدل نافذة المتصفح الأصلية
-    void (async () => {
-      const ok = await confirm({
-        title: 'إعادة تحميل الصفحة',
-        message: 'هل تريد إعادة تحميل الصفحة لتطبيق الإعدادات؟',
-        confirmLabel: 'إعادة التحميل',
-      });
-      if (ok) window.location.reload();
-    })();
+    // العميل اتهيأ فوراً بالإعدادات الجديدة — مفيش إعادة تحميل لازمة
+    notify.success('تم حفظ إعدادات Supabase وتسجيل الدخول. كلمة المرور مش محفوظة على الجهاز.');
   }
 
   async function handleClearSupabaseConfig() {
     const ok = await confirm({
       title: 'حذف إعدادات السحابة',
-      message: 'هل أنت متأكد من حذف إعدادات Supabase واعتماد الحساب السحابي؟ البيانات المحلية لن تتأثر.',
+      message: 'هل أنت متأكد من حذف إعدادات Supabase واعتماد الحساب السحابي؟ هيتم تسجيل الخروج من السحابة ومسح جلستها. البيانات المحلية لن تتأثر.',
       confirmLabel: 'نعم، حذف',
       danger: true,
     });
     if (!ok) return;
+    // إنهاء الجلسة ومسح التوكن قبل حذف الإعدادات، فما تفضلش جلسة قابلة
+    // للتجديد بعد الحذف، والمزامنة تقف فوراً من غير reload.
+    await cloudSignOut();
+    purgeSupabaseAuthTokens();
     clearSupabaseConfig();
     clearCloudAccount();
+    clearSupabaseClient();
+    setIsCloudEnabled(false);
     setSupabaseUrl('');
     setSupabaseKey('');
     setCloudEmail('');
     setCloudPassword('');
     setConnectionStatus('idle');
-    notify.success('تم حذف إعدادات Supabase. يُنصح بإعادة تحميل الصفحة.');
+    notify.success('تم حذف إعدادات Supabase وتسجيل الخروج من السحابة.');
+  }
+
+  async function handleRetryDeadLetter() {
+    const revived = await retryDeadLetterSyncOutbox();
+    notify.success(revived ? `تمت إعادة ${revived} صف للمحاولة` : 'مفيش صفوف مركونة');
   }
 
   async function handleSyncToCloud() {
@@ -218,6 +246,8 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
                       ? 'تعذّرت مزامنة بعض التغييرات'
                       : autoSyncStatus.phase === 'disabled'
                         ? 'المزامنة التلقائية غير مهيأة'
+                        : autoSyncStatus.phase === 'locked'
+                          ? 'المزامنة متوقفة لحد تسجيل الدخول المحلي'
                         : autoSyncStatus.pending
                           ? 'فيه تغييرات مستنية الرفع'
                           : 'المزامنة التلقائية جاهزة'}
@@ -225,6 +255,7 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
             </div>
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
               <span>معلّق: {autoSyncStatus.pending}</span>
+              {autoSyncStatus.deadLetter > 0 && <span>مركون (dead-letter): {autoSyncStatus.deadLetter}</span>}
               <span>
                 آخر رفع ناجح:{' '}
                 {autoSyncStatus.lastSyncedAt
@@ -233,6 +264,14 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
               </span>
             </div>
             {autoSyncStatus.lastError && <p className="mt-2 text-xs text-red-700">{autoSyncStatus.lastError}</p>}
+            {autoSyncStatus.deadLetter > 0 && (
+              <button
+                onClick={() => { void handleRetryDeadLetter(); }}
+                className="mt-2 px-3 py-1.5 bg-red-50 text-red-700 rounded-lg text-xs font-medium hover:bg-red-100"
+              >
+                إعادة محاولة الصفوف المركونة
+              </button>
+            )}
           </div>
         )}
 
@@ -372,7 +411,7 @@ export default function CloudSettingsSection({ primaryColor }: { primaryColor: s
                 <Save size={16} /> حفظ الإعدادات
               </button>
 
-              {isSupabaseConfigured && (
+              {isCloudEnabled && (
                 <button
                   onClick={handleClearSupabaseConfig}
                   className="flex items-center gap-2 px-4 py-2.5 bg-red-50 text-red-600 rounded-xl text-sm font-medium hover:bg-red-100"

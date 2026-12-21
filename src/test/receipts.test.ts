@@ -152,43 +152,43 @@ describe('nextReceiptNo — الحجز التسلسلي', () => {
   });
 });
 
-describe('peekReceiptNo — آخر رقم من غير حجز', () => {
-  it('مفيش عدّاد = صفر', async () => {
-    expect(await peekReceiptNo(DATE)).toBe('2026-0000');
+describe('peekReceiptNo — الرقم الجاي من غير حجز', () => {
+  it('مفيش عدّاد = أول رقم 0001', async () => {
+    expect(await peekReceiptNo(DATE)).toBe('2026-0001');
   });
 
   it('ما بيغيرش العدّاد', async () => {
     await nextReceiptNo(DATE);
-    expect(await peekReceiptNo(DATE)).toBe('2026-0001');
-    expect(await peekReceiptNo(DATE)).toBe('2026-0001');
+    expect(await peekReceiptNo(DATE)).toBe('2026-0002');
+    expect(await peekReceiptNo(DATE)).toBe('2026-0002');
     expect(await nextReceiptNo(DATE)).toBe('2026-0002');
   });
 
   it('بيحترم البادئة', async () => {
     await nextReceiptNo(DATE, 'KZ');
-    expect(await peekReceiptNo(DATE, 'KZ')).toBe('KZ-2026-0001');
-    expect(await peekReceiptNo(DATE)).toBe('2026-0000');
+    expect(await peekReceiptNo(DATE, 'KZ')).toBe('KZ-2026-0002');
+    expect(await peekReceiptNo(DATE)).toBe('2026-0001');
   });
 
   it('بيحترم السنة', async () => {
     await nextReceiptNo('2025-06-01');
-    expect(await peekReceiptNo('2025-12-31')).toBe('2025-0001');
-    expect(await peekReceiptNo('2026-01-01')).toBe('2026-0000');
+    expect(await peekReceiptNo('2025-12-31')).toBe('2025-0002');
+    expect(await peekReceiptNo('2026-01-01')).toBe('2026-0001');
   });
 });
 
 describe('setReceiptCounter — تظبيط يدوي', () => {
   it('بيغير بداية الترقيم (مطابقة الدفتر الورقي)', async () => {
     await setReceiptCounter(DATE, 500);
-    expect(await peekReceiptNo(DATE)).toBe('2026-0500');
+    expect(await peekReceiptNo(DATE)).toBe('2026-0501');
     expect(await nextReceiptNo(DATE)).toBe('2026-0501');
   });
 
   it('قيم سالبة/كسرية بتتظبط', async () => {
     await setReceiptCounter(DATE, -10);
-    expect(await peekReceiptNo(DATE)).toBe('2026-0000');
+    expect(await peekReceiptNo(DATE)).toBe('2026-0001');
     await setReceiptCounter(DATE, 12.9);
-    expect(await peekReceiptNo(DATE)).toBe('2026-0012');
+    expect(await peekReceiptNo(DATE)).toBe('2026-0013');
   });
 
   it('بيشتغل مع البادئة', async () => {

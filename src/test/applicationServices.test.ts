@@ -19,6 +19,7 @@ beforeEach(async () => {
   for (const store of ['users', 'settings'] as const) await dbClearStore(store);
   localStorage.clear();
   sessionStorage.clear();
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
   setSettingsCache(null);
 });
 

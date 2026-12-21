@@ -32,6 +32,7 @@ export default function StudentsPage() {
   const canEdit = can('students', 'edit') || can('students', 'create'); // المدرس: عرض فقط
   const canDelete = can('students', 'delete');
   const showMoney = can('payments', 'view');
+  const canExportStudents = can('students', 'export');
   const [page, setPage] = useState(1);
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -116,6 +117,12 @@ export default function StudentsPage() {
 
 
   function exportCSV() {
+    // التصدير بصلاحية مستقلة: المدرس (عرض فقط) ما يصدّرش هواتف ولا فلوس،
+    // ومن لا يرى المال ما تطلعش في ملفه أرصدة ولا ملاحظات.
+    if (!canExportStudents) {
+      notify.error('ليس لديك صلاحية تصدير بيانات الطلاب');
+      return;
+    }
     const rows = students.map(s => {
       const st = attStatsById[s.id];
       const absent = st?.absent || 0;
@@ -135,9 +142,13 @@ export default function StudentsPage() {
       { key: 'status', label: 'الحالة' },
       { key: 'absentCount', label: 'عدد مرات الغياب' },
       { key: 'attendanceRate', label: 'نسبة الحضور' },
-      { key: 'totalPaid', label: 'إجمالي المدفوع' },
-      { key: 'totalOwed', label: 'المطلوب' },
-      { key: 'notes', label: 'ملاحظات' },
+      ...(showMoney
+        ? [
+            { key: 'totalPaid', label: 'إجمالي المدفوع' },
+            { key: 'totalOwed', label: 'المطلوب' },
+            { key: 'notes', label: 'ملاحظات' },
+          ]
+        : []),
       { key: 'createdAt', label: 'تاريخ التسجيل' },
     ]);
     downloadCSV(csv, 'students.csv');
@@ -305,10 +316,12 @@ export default function StudentsPage() {
                 </>
               )}
 
-              <button onClick={exportCSV} className="flex items-center gap-2 px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                <Download size={16} />
-                <span className="hidden sm:inline">تصدير</span>
-              </button>
+              {canExportStudents && (
+                <button onClick={exportCSV} className="flex items-center gap-2 px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                  <Download size={16} />
+                  <span className="hidden sm:inline">تصدير</span>
+                </button>
+              )}
 
               {canEdit && (
                 <button

@@ -150,11 +150,12 @@ describe('QuickCollectDialog', () => {
     );
 
     expect(screen.getByText('المتبقي على المجموعة')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('100')).toBeInTheDocument();
+    // الهدف وصل بمتبقي قديم (100)؛ الحوار يعيد قراءة الرصيد الطازج (70)
+    expect(await screen.findByDisplayValue('70')).toBeInTheDocument();
 
     // Click "نص المتبقي"
     await user.click(screen.getByRole('button', { name: 'نص المتبقي' }));
-    expect(screen.getByDisplayValue('50')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('35')).toBeInTheDocument();
 
     // Click "قيمة المتأخرات"
     await user.click(screen.getByRole('button', { name: 'قيمة المتأخرات' }));
@@ -162,10 +163,10 @@ describe('QuickCollectDialog', () => {
 
     // Click "المتبقي كله"
     await user.click(screen.getByRole('button', { name: 'المتبقي كله' }));
-    expect(screen.getByDisplayValue('100')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('70')).toBeInTheDocument();
 
     // Try typing an excessive amount
-    const amountInput = screen.getByDisplayValue('100');
+    const amountInput = screen.getByDisplayValue('70');
     await user.clear(amountInput);
     await user.type(amountInput, '150');
 
@@ -199,7 +200,7 @@ describe('QuickCollectDialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(collect).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'admin' }),
-      expect.objectContaining({ studentId, amount: 100, method: 'bank' }),
+      expect.objectContaining({ studentId, amount: 70, method: 'bank' }),
     );
   });
 });

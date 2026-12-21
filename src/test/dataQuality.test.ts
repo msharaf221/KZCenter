@@ -16,6 +16,8 @@ import { importTableIntoDb } from '../lib/tableImportDb';
 import { parseTable } from '../lib/tableImport';
 import { setSettingsCache, DEFAULT_SETTINGS_VALUES } from '../lib/settings';
 
+const adminActor = { id: 'admin-1', username: 'admin', role: 'admin' as const };
+
 const T0 = '2026-01-01T00:00:00.000Z';
 
 async function clearAll() {
@@ -165,7 +167,7 @@ describe('auditData — الملخص والتوزيع', () => {
         ['سارة', 'ولاء', 'ماث 1', 'ماث'],
         ['منى', 'هاجر', 'قرآن 1', 'قرآن'],
       ],
-    ).records);
+    ).records, { actor: adminActor });
 
     const report = await auditData();
     expect(report.totals.students).toBe(3);
@@ -188,7 +190,7 @@ describe('auditData — الملخص والتوزيع', () => {
     await importTableIntoDb(parseTable(
       ['اسم الطالب', 'تليفون', 'المدرس', 'المجموعة', 'المادة'],
       [['أحمد', '01011111111', 'ولاء', 'ماث 1 السبت من 4/5', 'ماث']],
-    ).records);
+    ).records, { actor: adminActor });
 
     const report = await auditData();
     expect(report.issues.filter(i => i.severity === 'error')).toEqual([]);

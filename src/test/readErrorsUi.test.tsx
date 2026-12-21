@@ -36,8 +36,9 @@ beforeEach(async () => {
   const db = await database.getDB();
   for (const store of db.objectStoreNames) await db.clear(store);
   setSettingsCache(DEFAULT_SETTINGS_VALUES);
+  sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
 });
-afterEach(() => { vi.restoreAllMocks(); setSettingsCache(null); });
+afterEach(() => { vi.restoreAllMocks(); setSettingsCache(null); sessionStorage.clear(); });
 const failure = new Error('Synthetic private database details must not appear in the UI');
 
 describe('visible page read failures and retry', () => {
@@ -168,7 +169,8 @@ it('confirms group removal and keeps the student and collection history', async 
   expect((await readAll('enrollments'))[0]?.status).toBe('dropped');
   expect((await readAll('students')).some(student => student.id === 'student-1')).toBe(true);
   expect(await readAll('payments')).toMatchObject([{ studentId: 'student-1', amount: 20, status: 'paid' }]);
-  expect(await readAll('installments')).toMatchObject([{ studentId: 'student-1', paidAmount: 20, status: 'cancelled' }]);
+  // القسط المستحق يفضل بدينه بعد الإزالة، ما بيتلغيش
+  expect(await readAll('installments')).toMatchObject([{ studentId: 'student-1', paidAmount: 20, status: 'partial' }]);
 });
 
 

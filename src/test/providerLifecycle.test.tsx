@@ -102,6 +102,9 @@ describe('authentication lifecycle', () => {
 });
 
 describe('settings provider', () => {
+  beforeEach(() => {
+    sessionStorage.setItem('educenter_session', JSON.stringify({ id: 'admin-test', username: 'admin', role: 'admin' }));
+  });
   it('publishes defaults and applies saved settings/theme through the same service', async () => {
     const { result } = renderHook(() => useApp(), { wrapper: appWrapper });
     await waitFor(() => expect(result.current.settings?.id).toBe('main'));

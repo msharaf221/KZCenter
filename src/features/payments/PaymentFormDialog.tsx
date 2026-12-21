@@ -240,6 +240,18 @@ export default function PaymentFormDialog({
             </select>
           </div>
         </div>
+        {form.type === 'subscription' && form.status === 'paid' && studentBalance
+          && form.amount > Math.max(0, studentBalance.remaining) + 0.001 && (
+          <label className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-xl p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={!!form.allowCredit}
+              onChange={e => setForm({ ...form, allowCredit: e.target.checked })}
+              className="mt-0.5"
+            />
+            <span>المبلغ أكبر من المتبقي الحالي — أكّد إن الزيادة رصيد دائن مقصود للطالب، مش تحصيل مكرر.</span>
+          </label>
+        )}
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-1">ملاحظات</label>
           <textarea

@@ -107,6 +107,8 @@ describe('serialized installment maintenance', () => {
     expect((await migrateInstallments()).installmentsCreated).toBe(0);
   });
   it('rolls back every new installment if updating the balance fails', async () => {
+    // تسجيل حقيقي (مش عضوية كاش متبنّاة) عشان الترحيل يخلق قسطاً فعلاً
+    await dbPut('enrollments', enrollment());
     const before = await snapshot(), hit = fault('students');
     await expect(migrateInstallments()).rejects.toBeDefined();
     expect(hit()).toBe(true); expect(await snapshot()).toEqual(before);

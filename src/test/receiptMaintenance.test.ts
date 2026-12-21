@@ -43,7 +43,7 @@ describe('receipt maintenance shares the live allocator transaction scope', () =
   });
   it.each([false, true])('cannot collide with a live collection (backfill first=%s)', async first => {
     await dbPut('payments', payment('a')); await dbPut('payments', payment('b'));
-    const collect = () => recordInstallmentPayment({ studentId: 'student-1', amount: 10, date });
+    const collect = () => recordInstallmentPayment({ studentId: 'student-1', amount: 10, date, allowCredit: true });
     if (first) await Promise.all([backfillReceiptNumbers(), collect()]); else await Promise.all([collect(), backfillReceiptNumbers()]);
     const numbers = (await readAll('payments')).map(row => row.receiptNo);
     expect(numbers.every(Boolean)).toBe(true); expect(new Set(numbers).size).toBe(3);

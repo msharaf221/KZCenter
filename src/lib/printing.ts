@@ -49,8 +49,33 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+const DEFAULT_PRIMARY = '#1C5A46';
+/**
+ * Settings can arrive from a restored backup file, so the primary color is
+ * untrusted input that lands inside a <style> block. Only plain hex colors
+ * pass; anything else (CSS/HTML injection attempts included) falls back.
+ */
+export function safePrintColor(value: unknown): string {
+  return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value.trim())
+    ? value.trim()
+    : DEFAULT_PRIMARY;
+}
+/** Logo/avatar URLs from restored data: embedded images or https only. */
+function safeImageSrc(value: unknown): string | null {
+  if (typeof value !== 'string' || !value) return null;
+  return /^data:image\//i.test(value) || /^https:\/\//i.test(value) ? value : null;
+}
+function safeAlign(value: unknown): 'right' | 'center' | 'left' {
+  return value === 'center' || value === 'left' ? value : 'right';
+}
+function safeWidth(value: unknown): string | null {
+  return typeof value === 'string' && /^\d+(?:\.\d+)?(?:px|%|mm|cm|rem|em)?$/.test(value.trim())
+    ? value.trim()
+    : null;
+}
+
 function centerStyles(settings?: Settings | null): string {
-  const primary = settings?.primaryColor || '#1C5A46';
+  const primary = safePrintColor(settings?.primaryColor);
   return `
     :root { --primary: ${primary}; }
     * { box-sizing: border-box; }
@@ -111,8 +136,9 @@ function fontLink(): string {
 
 function head(settings: Settings | null | undefined, title: string, subtitle?: string): string {
   const name = settings?.centerName || 'EduCenter Pro';
-  const logo = settings?.logo
-    ? `<img src="${escapeHtml(settings.logo)}" alt="logo" />`
+  const logoSrc = safeImageSrc(settings?.logo);
+  const logo = logoSrc
+    ? `<img src="${escapeHtml(logoSrc)}" alt="logo" />`
     : `<div class="logo-fallback">${escapeHtml(name.charAt(0))}</div>`;
   const contact = [settings?.phone, settings?.address, settings?.email].filter(Boolean).join(' · ');
 
@@ -141,7 +167,7 @@ export function buildTableHtml<T extends Record<string, unknown>>(opts: PrintOpt
 }): string {
   const { rows, columns, settings, title, subtitle, meta, totals, footer } = opts;
 
-  const thead = `<tr>${columns.map(c => `<th style="text-align:${c.align || 'right'}${c.width ? `;width:${c.width}` : ''}">${escapeHtml(c.label)}</th>`).join('')}</tr>`;
+  const thead = `<tr>${columns.map(c => { const width = safeWidth(c.width); return `<th style="text-align:${safeAlign(c.align)}${width ? `;width:${width}` : ''}">${escapeHtml(c.label)}</th>`; }).join('')}</tr>`;
 
   const tbody = rows.map(row => `
     <tr>
@@ -151,7 +177,7 @@ export function buildTableHtml<T extends Record<string, unknown>>(opts: PrintOpt
         if (c.format === 'currency') value = formatCurrency(Number(raw) || 0, settings?.currency);
         else if (c.format === 'date') value = raw ? formatDate(String(raw)) : '—';
         else value = raw === null || raw === undefined || raw === '' ? '—' : String(raw);
-        return `<td style="text-align:${c.align || 'right'}">${escapeHtml(value)}</td>`;
+        return `<td style="text-align:${safeAlign(c.align)}">${escapeHtml(value)}</td>`;
       }).join('')}
     </tr>`).join('');
 
@@ -446,7 +472,7 @@ function generateCardHtmlString(student: Student, opts: StudentCardPrintOptions,
       </div>
       <div class="card-body">
         <div class="avatar-box">
-          ${student.avatar ? `<img src="${escapeHtml(student.avatar)}" alt="avatar" />` : (student.gender === 'female' ? '👧' : '👦')}
+          ${safeImageSrc(student.avatar) ? `<img src="${escapeHtml(safeImageSrc(student.avatar))}" alt="avatar" />` : (student.gender === 'female' ? '👧' : '👦')}
         </div>
         <div class="info-box">
           <div class="student-name">${escapeHtml(student.name)}</div>
@@ -472,7 +498,7 @@ function generateCardHtmlString(student: Student, opts: StudentCardPrintOptions,
  */
 export function buildStudentCardHtml(student: Student, opts: StudentCardPrintOptions = {}): string {
   const { settings } = opts;
-  const primary = settings?.primaryColor || '#1C5A46';
+  const primary = safePrintColor(settings?.primaryColor);
   const centerName = settings?.centerName || 'المركز التعليمي';
 
   return `
@@ -509,7 +535,7 @@ export function printStudentCard(student: Student, opts: StudentCardPrintOptions
  */
 export function printBatchStudentCards(students: Student[], opts: StudentCardPrintOptions = {}): void {
   const { settings } = opts;
-  const primary = settings?.primaryColor || '#1C5A46';
+  const primary = safePrintColor(settings?.primaryColor);
   const centerName = settings?.centerName || 'المركز التعليمي';
 
   const cardsHtml = students.map(student => generateCardHtmlString(student, opts, primary, centerName)).join('');

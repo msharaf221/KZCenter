@@ -1,4 +1,7 @@
+import { readAll } from '../../data/readers';
 import { pickDraft } from '../../domain/drafts';
+import { resolveStudentIdentity } from '../../domain/imports/identity';
+import { neutralizeFormulaText, normalizePhone, toLatinDigits } from '../../domain/imports/normalization';
 import { RuleError, requireRule } from '../../domain/errors';
 import { membershipSelection } from '../../domain/membership/selection';
 import type { Student } from '../../domain/models';
@@ -127,29 +130,58 @@ export async function deleteStudents(actor: Actor, ids: string[]): Promise<{ del
 
 }
 
-/** Legacy CSV layout stays supported; it now shares the same validation and permission boundary. */
+/**
+ * Legacy CSV layout stays supported; it now shares the same validation and
+ * permission boundary. Identity is name+phone (a shared parent phone never
+ * merges siblings), ambiguous/duplicate rows are skipped for human review,
+ * and missing age/gender/phone are errors instead of invented values.
+ * (Import-scope fix: permission/atomicity/identity for this import path.)
+ */
 export async function importStudentCSV(actor: Actor, text: string): Promise<{ imported: number; errors: number }> {
   requirePermission(actor, 'students', 'create');
   const rows = parseCSV(text);
   requireRule(rows.length >= 2, 'الملف فارغ أو غير صالح');
   const headers = rows[0];
   const nameIndex = headers.indexOf(headers.find(header => header.includes('الاسم')) || '');
+  const existing = await readAll<Student>('students');
+  const pool: Student[] = [...existing];
   let imported = 0,
     errors = 0;
   for (const row of rows.slice(1)) {
     if (row.every(cell => !cell.trim())) continue;
     try {
+      const name = neutralizeFormulaText((row[nameIndex] || row[0] || '').trim());
+      const age = Number(toLatinDigits(row[1] || '').trim());
+      const genderRaw = (row[2] || '').trim().toLowerCase();
+      const gender =
+        genderRaw === 'male' || genderRaw === 'ولد' || genderRaw === 'ذكر'
+          ? 'male'
+          : genderRaw === 'female' || genderRaw === 'بنت' || genderRaw === 'انثى' || genderRaw === 'أنثى'
+            ? 'female'
+            : null;
+      const statusRaw = (row[5] || '').trim();
+      requireRule(!!name, 'الاسم مطلوب');
+      requireRule(Number.isInteger(age) && age >= 3 && age <= 18, 'العمر يجب أن يكون بين 3 و 18 سنة');
+      requireRule(gender !== null, 'النوع مطلوب (male/female)');
+      requireRule(
+        statusRaw === '' || statusRaw === 'active' || statusRaw === 'suspended' || statusRaw === 'ended',
+        'حالة الطالب غير صحيحة',
+      );
+      const parentPhone = normalizePhone(row[4] || '') || (row[4] || '').trim();
+      const resolution = resolveStudentIdentity({ name, parentPhone }, pool);
+      requireRule(resolution.kind === 'new', 'طالب موجود أو هوية غامضة — يحتاج مراجعة يدوية');
       const draft: StudentDraft = {
-        name: (row[nameIndex] || row[0] || '').trim(),
-        age: parseInt(row[1]) || 12,
-        gender: (row[2] || 'male') as Student['gender'],
-        phone: row[3] || '',
-        parentPhone: (row[4] || '').trim(),
-        status: (row[5] || 'active') as Student['status'],
-        notes: row[6] || '',
+        name,
+        age,
+        gender: gender as Student['gender'],
+        phone: normalizePhone(row[3] || '') || (row[3] || '').trim(),
+        parentPhone,
+        status: (statusRaw || 'active') as Student['status'],
+        notes: neutralizeFormulaText(row[6] || ''),
         enrolledGroups: [],
       };
-      await saveStudent(actor, { draft });
+      const saved = await saveStudent(actor, { draft });
+      pool.push(saved.student);
       imported++;
     } catch (error) {
       if (!(error instanceof RuleError)) console.error('Student CSV row failed:', error);

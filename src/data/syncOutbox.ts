@@ -16,7 +16,19 @@ export interface SyncOutboxEntry {
   attempts: number;
   nextAttemptAt: string;
   lastError?: string;
+  /**
+   * صف سامّ (poison row) فشل مراراً: بيتركن في dead-letter بدل ما يعطّل
+   * باقي الطابور أو يتحاول للأبد. تعديل الصف محلياً بيحييه (enqueue بيصفّر
+   * المحاولات)، أو إعادة المحاولة اليدوية من الإعدادات.
+   */
+  deadLetter?: boolean;
+  deadLetterAt?: string;
 }
+
+/** أقصى محاولات قبل dead-letter للأخطاء العابرة (شبكة/سيرفر) */
+export const SYNC_OUTBOX_MAX_ATTEMPTS = 10;
+/** أقصى محاولات قبل dead-letter لأخطاء بيانات دائمة (قيد/عمود/RLS) */
+export const SYNC_OUTBOX_MAX_PERMANENT_ATTEMPTS = 3;
 
 export type SyncOutboxListener = () => void;
 const listeners = new Set<SyncOutboxListener>();
@@ -56,7 +68,7 @@ export async function readSyncOutboxBatch(limit = 100): Promise<SyncOutboxEntry[
   try {
     const rows = await tx.store.index('by-nextAttemptAt').getAll(IDBKeyRange.upperBound(new Date().toISOString()), limit);
     await tx.done;
-    return rows.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    return rows.filter(row => !row.deadLetter).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
   } catch (error) {
     try { tx.abort(); } catch { /* already completed */ }
     await tx.done.catch(() => {});
@@ -64,9 +76,43 @@ export async function readSyncOutboxBatch(limit = 100): Promise<SyncOutboxEntry[
   }
 }
 
+/** كل entries المعلّقة (مستحقة أو مؤجلة أو dead-letter) — لحماية التنزيل وعدّادات الواجهة */
+export async function readAllSyncOutboxEntries(): Promise<SyncOutboxEntry[]> {
+  const db = await getDB();
+  return db.getAll('sync_outbox');
+}
+
 export async function getSyncOutboxCount(): Promise<number> {
   const db = await getDB();
   return db.count('sync_outbox');
+}
+
+export async function getDeadLetterSyncOutboxCount(): Promise<number> {
+  const entries = await readAllSyncOutboxEntries();
+  return entries.filter(entry => entry.deadLetter).length;
+}
+
+/** إعادة إحياء كل dead-letter يدوياً (بعد إصلاح سبب الفشل مثلاً تشغيل SQL أحدث) */
+export async function retryDeadLetterSyncOutbox(): Promise<number> {
+  const db = await getDB();
+  const tx = db.transaction('sync_outbox', 'readwrite');
+  let revived = 0;
+  try {
+    const now = new Date().toISOString();
+    for (const entry of await tx.store.getAll()) {
+      if (!entry.deadLetter) continue;
+      const { deadLetter: _dead, deadLetterAt: _at, ...rest } = entry;
+      await tx.store.put({ ...rest, attempts: 0, nextAttemptAt: now });
+      revived++;
+    }
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already completed */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+  if (revived) notifySyncOutboxChanged();
+  return revived;
 }
 
 export async function readRowForSync(table: TableName, rowId: string): Promise<StoreRecords[TableName] | undefined> {
@@ -90,22 +136,45 @@ export async function acknowledgeSyncOutbox(id: string, version: number): Promis
   }
 }
 
-export async function deferSyncOutbox(id: string, version: number, error: string): Promise<void> {
+export interface DeferResult {
+  attempts: number;
+  deadLetter: boolean;
+}
+
+/**
+ * تأجيل entry بعد فشل، مع dead-letter عند تجاوز الحد. بترجّع الحالة عشان
+ * تقرير الـ flush يقول كم صف اتركن بدل ما يختفي في صمت.
+ */
+export async function deferSyncOutbox(
+  id: string,
+  version: number,
+  error: string,
+  options: { permanent?: boolean } = {},
+): Promise<DeferResult> {
   const db = await getDB();
   const tx = db.transaction('sync_outbox', 'readwrite');
   try {
     const current = await tx.store.get(id);
+    let result: DeferResult = { attempts: current?.attempts ?? 0, deadLetter: Boolean(current?.deadLetter) };
     if (current?.version === version) {
       const attempts = current.attempts + 1;
+      const limit = options.permanent ? SYNC_OUTBOX_MAX_PERMANENT_ATTEMPTS : SYNC_OUTBOX_MAX_ATTEMPTS;
+      const deadLetter = attempts >= limit;
       const delayMs = Math.min(1000 * 2 ** Math.min(attempts - 1, 8), 5 * 60 * 1000);
       await tx.store.put({
         ...current,
         attempts,
-        nextAttemptAt: new Date(Date.now() + delayMs).toISOString(),
+        // dead-letter: ميعاد بعيد + علم صريح، فلا يتحاول تلقائياً تاني
+        nextAttemptAt: deadLetter
+          ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+          : new Date(Date.now() + delayMs).toISOString(),
         lastError: error.slice(0, 500),
+        ...(deadLetter ? { deadLetter: true, deadLetterAt: new Date().toISOString() } : {}),
       });
+      result = { attempts, deadLetter };
     }
     await tx.done;
+    return result;
   } catch (failure) {
     try { tx.abort(); } catch { /* already completed */ }
     await tx.done.catch(() => {});

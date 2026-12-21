@@ -40,7 +40,10 @@ export default function ReceptionSearch({ currency, showMoney, canCollect, onCol
   const shellRef = useRef<HTMLDivElement>(null);
   const detailRequests = useRef(new Set<string>());
 
+  // الرصيد يقرأ طازجاً كل مرة يظهر فيها الطالب — ما يتخزنش لعمر المكوّن،
+  // عشان تحصيل اتعمل من نفس الشاشة ما يظهرش تاني كمتبقي قابل للتحصيل.
   const loadDetail = useCallback((studentId: string) => {
+    if (!showMoney) return;
     if (detailRequests.current.has(studentId)) return;
     detailRequests.current.add(studentId);
     void getStudentBalance(studentId)
@@ -48,14 +51,17 @@ export default function ReceptionSearch({ currency, showMoney, canCollect, onCol
         setDetail(current => ({
           ...current,
           [studentId]: balance
-            ? { remaining: balance.remaining, overdueAmount: balance.overdueAmount, unpaidCount: balance.unpaidCount }
+            ? { remaining: Math.max(0, balance.remaining), overdueAmount: balance.overdueAmount, unpaidCount: balance.unpaidCount }
             : null,
         }));
       })
       .catch(() => {
         setDetail(current => ({ ...current, [studentId]: null }));
+      })
+      .finally(() => {
+        detailRequests.current.delete(studentId);
       });
-  }, []);
+  }, [showMoney]);
 
   useEffect(() => {
     const q = query.trim();
@@ -183,7 +189,11 @@ export default function ReceptionSearch({ currency, showMoney, canCollect, onCol
               value={query}
               onChange={event => setQuery(event.target.value)}
               onFocus={() => {
-                if (results.length) setOpen(true);
+                if (results.length) {
+                  setOpen(true);
+                  const firstStudent = results.find(row => row.kind === 'student');
+                  if (firstStudent) loadDetail(firstStudent.id);
+                }
               }}
               onKeyDown={onKeyDown}
               aria-label="بحث الاستقبال"
@@ -237,7 +247,7 @@ export default function ReceptionSearch({ currency, showMoney, canCollect, onCol
                         {row.subtitle && <span className="block text-xs text-gray-500 truncate mt-0.5">{row.subtitle}</span>}
                       </span>
                       <span className="shrink-0 flex items-center gap-2">
-                        {row.kind === 'student' && rowDetail && (
+                        {showMoney && row.kind === 'student' && rowDetail && (
                           rowDetail.remaining > 0 ? (
                             <span className="kz-chip" data-tone={rowDetail.overdueAmount > 0 ? 'bad' : 'warn'}>
                               متبقي {formatCurrency(rowDetail.remaining, currency)}

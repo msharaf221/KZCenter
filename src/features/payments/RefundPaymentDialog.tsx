@@ -85,7 +85,7 @@ export default function RefundPaymentDialog({
           />
         </div>
         <p className="text-[11px] text-gray-500 leading-relaxed">
-          الاسترداد بيقلل «المدفوع» على الطالب وبيظهر في الخزينة كخروج نقدي في يومه.
+          الاسترداد بيقلل «المدفوع» على الطالب ويرجع المتبقي على أقساطه، وبيظهر في الخزينة بطريقة صرفه — النقدي بس بيخرج من الدرج.
         </p>
         <div className="flex gap-2">
           <button

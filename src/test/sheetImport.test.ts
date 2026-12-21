@@ -19,6 +19,8 @@ import {
   Group, Student, Enrollment, Installment, Teacher, Course,
 } from '../lib/db';
 
+const adminActor = { id: 'admin-1', username: 'admin', role: 'admin' as const };
+
 // ==================== helpers ====================
 
 /** شيت صغير بعناوين حقيقية من ملف المركز — يُبنى قبل الاختبارات (exceljs async). */
@@ -254,7 +256,7 @@ describe('importSheetIntoDb', () => {
 
   it('بينشئ المدرسين والكورسات والمجموعات والطلاب والتسجيلات', async () => {
     const parsed = await parseSheetBuffer(await SAMPLE);
-    const report = await importSheetIntoDb(parsed, {
+    const report = await importSheetIntoDb(parsed, { actor: adminActor,
       ...DEFAULT_IMPORT_OPTIONS,
       courseStrategy: 'byType',
       coursePrice: 800,
@@ -280,7 +282,7 @@ describe('importSheetIntoDb', () => {
 
   it('الطالب المتكرر بيتسجل في المجموعتين بنفس الـ id', async () => {
     const parsed = await parseSheetBuffer(await SAMPLE);
-    await importSheetIntoDb(parsed);
+    await importSheetIntoDb(parsed, { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     const students = await dbGetAll<Student>('students');
     const layla = students.find(s => s.name === 'ليلي صلاح احمد محمد')!;
@@ -294,7 +296,7 @@ describe('importSheetIntoDb', () => {
 
   it('بينشئ أقساط لكل تسجيل', async () => {
     const parsed = await parseSheetBuffer(await SAMPLE);
-    await importSheetIntoDb(parsed, {
+    await importSheetIntoDb(parsed, { actor: adminActor,
       ...DEFAULT_IMPORT_OPTIONS,
       coursePrice: 800,
       useSubjectPrices: false,
@@ -313,8 +315,8 @@ describe('importSheetIntoDb', () => {
 
   it('الاستيراد التاني ما يكررش حاجة (idempotent)', async () => {
     const parsed = await parseSheetBuffer(await SAMPLE);
-    await importSheetIntoDb(parsed);
-    const second = await importSheetIntoDb(parsed);
+    await importSheetIntoDb(parsed, { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
+    const second = await importSheetIntoDb(parsed, { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     expect(second.teachersCreated).toBe(0);
     expect(second.teachersExisting).toBe(3);
@@ -329,7 +331,7 @@ describe('importSheetIntoDb', () => {
 
   it('بيحدّث حالة المجموعة لـ full لما العدد يوصل للحد', async () => {
     const parsed = await parseSheetBuffer(await SAMPLE);
-    await importSheetIntoDb(parsed, { ...DEFAULT_IMPORT_OPTIONS, maxStudents: 2 });
+    await importSheetIntoDb(parsed, { actor: adminActor, ...DEFAULT_IMPORT_OPTIONS, maxStudents: 2 });
 
     const groups = await dbGetAll<Group>('groups');
     const walaFirst = groups.find(g => g.name === 's.r 1')!;
@@ -340,13 +342,13 @@ describe('importSheetIntoDb', () => {
 
   it('بيراعي المدرسين الموجودين أصلاً (ما يكررش بالاسم)', async () => {
     const parsed = await parseSheetBuffer(await SAMPLE);
-    await importSheetIntoDb(parsed);
+    await importSheetIntoDb(parsed, { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
 
     // نضيف مجموعة جديدة لمدرس موجود في شيت تاني
     const extra = makeWorkbook([
       { name: 'ولاء', rows: [['جديده الاحد من 6/7'], ['طالب جديد تمام']] },
     ]);
-    const report = await importSheetIntoDb(await parseSheetBuffer(await extra));
+    const report = await importSheetIntoDb(await parseSheetBuffer(await extra), { ...DEFAULT_IMPORT_OPTIONS, actor: adminActor });
     expect(report.teachersCreated).toBe(0);
     expect(report.teachersExisting).toBe(1);
     expect(report.groupsCreated).toBe(1);
@@ -389,7 +391,7 @@ describe.skipIf(!fs.existsSync(REAL_FILE))('الشيت الحقيقي (tmp/kidsz
 
   it('بيكتب الشيت كله في القاعدة من غير أخطاء', async () => {
     const parsed = await parseSheetBuffer(await fs.readFileSync(REAL_FILE));
-    const report = await importSheetIntoDb(parsed, {
+    const report = await importSheetIntoDb(parsed, { actor: adminActor,
       ...DEFAULT_IMPORT_OPTIONS,
       courseStrategy: 'byType',
       coursePrice: 800,

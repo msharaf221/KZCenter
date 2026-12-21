@@ -1,5 +1,6 @@
 import type { Subject, SubjectId } from '../domain/subject';
 import { getAllSubjects, normalizeSubjectText } from '../lib/subjects';
+import { requireSessionPermission, type Actor } from './commands/access';
 
 /**
  * توليد معرّف فريد ونظيف للمادة
@@ -17,7 +18,10 @@ export function generateSubjectId(name: string): SubjectId {
 export function saveSubject(
   subjectData: Partial<Subject> & { name: string },
   currentCustomSubjects: Subject[] = [],
+  actor?: Actor,
 ): Subject[] {
+  // المواد وأسعارها إعدادات: التعديل للمسؤول بس، مفروض هنا مش بزر الواجهة
+  requireSessionPermission(actor, 'settings', 'edit');
   const customList = [...currentCustomSubjects];
   const isExisting = subjectData.id && getAllSubjects(customList).some(s => s.id === subjectData.id);
 
@@ -71,7 +75,9 @@ export function saveSubject(
 export function removeSubject(
   id: SubjectId,
   currentCustomSubjects: Subject[] = [],
+  actor?: Actor,
 ): Subject[] {
+  requireSessionPermission(actor, 'settings', 'edit');
   const customList = [...currentCustomSubjects];
   const existingIndex = customList.findIndex(s => s.id === id);
 

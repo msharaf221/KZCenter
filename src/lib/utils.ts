@@ -11,16 +11,22 @@ export function cn(...classes: (string | boolean | undefined | null)[]): string 
 
 // ==================== CSV UTILS ====================
 
+/**
+ * خلية CSV آمنة: اقتباس دائم + تحييد حقن الصيغ — قيمة نصية تبدأ
+ * (بعد مسافات/تاب) بـ = أو + أو - أو @ بتتسبق بفاصلة علوية عشان
+ * Excel/Sheets ما ينفذوهاش كصيغة. الأرقام الحقيقية (ومنها السالب)
+ * بتفضل أرقام زي ما هي. نفس قاعدة escapeCsvCell في domain/imports.
+ */
+export function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '""';
+  let text = String(value);
+  if (typeof value === 'string' && /^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 export function toCSV(data: Record<string, unknown>[], headers: { key: string; label: string }[]): string {
-  const headerRow = headers.map(h => `"${h.label}"`).join(',');
-  const rows = data.map(row =>
-    headers.map(h => {
-      const val = row[h.key];
-      if (val === null || val === undefined) return '""';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
-    }).join(',')
-  );
+  const headerRow = headers.map(h => escapeCsvCell(h.label)).join(',');
+  const rows = data.map(row => headers.map(h => escapeCsvCell(row[h.key])).join(','));
   return [headerRow, ...rows].join('\n');
 }
 
@@ -245,7 +251,9 @@ export async function exportToExcel(
   for (const row of data) {
     ws.addRow(headers.map(h => {
       const v = row[h.key];
-      return v === null || v === undefined ? '' : v;
+      if (v === null || v === undefined) return '';
+      // نفس تحييد الصيغ بتاع CSV: نص يبدأ بـ = + - @ ما يبقاش صيغة
+      return typeof v === 'string' && /^[\t\r ]*[=+\-@]/.test(v) ? `'${v}` : v;
     }));
   }
   const buffer = await wb.xlsx.writeBuffer();

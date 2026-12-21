@@ -1,4 +1,47 @@
+import type { UserRole } from '../models';
 import type { Subject, SubjectId, SubjectPrices } from '../subject';
+
+/** منفّذ الاستيراد — بيمر للخدمة وبيتفحص على كل كيان هيتنشئ/يتعدّل. */
+export interface ImportActor {
+  id: string;
+  username: string;
+  role: UserRole;
+  teacherId?: string;
+  mustChangePassword?: boolean;
+}
+
+/** حقول مشتركة في تقارير الاستيراد: دفعة قابلة للتتبع والتراجع. */
+export interface ImportBatchInfo {
+  /** معرّف دفعة الاستيراد دي (بيتسجل في counters للتراجع/الاستئناف) */
+  batchId: string;
+  /** بصمة محتوى الملف + الخيارات — إعادة نفس الملف بتتعرف */
+  fingerprint: string;
+  /** نفس البصمة اتستوردت قبل كده (المنسحب مش هيتحيي من غير تأكيد) */
+  alreadyImported: boolean;
+  /** صفوف غامضة الهوية اتوقفت لمراجعة بشرية (ما اتسجلتش) */
+  ambiguousStudents: string[];
+  /** تسجيلات اتخطّت لأن الطالب منسحب/منتهي وإعادة التسجيل محتاجة تأكيد صريح */
+  revivalSkipped: string[];
+  /** مجموعات غامضة المطابقة (نفس الاسم والمدرس بجداول/كورسات مختلفة) */
+  groupConflicts: string[];
+}
+
+/** معاينة فروق قبل التنفيذ — من غير أي كتابة. */
+export interface ImportPreview {
+  fingerprint: string;
+  alreadyImported: boolean;
+  teachersToCreate: string[];
+  coursesToCreate: string[];
+  groupsToCreate: string[];
+  studentsToCreate: string[];
+  studentsExisting: number;
+  ambiguousStudents: string[];
+  revivalSkipped: string[];
+  groupConflicts: string[];
+  enrollmentsToCreate: number;
+  /** صلاحيات ناقصة عند المنفّذ هتمنع التنفيذ */
+  missingPermissions: string[];
+}
 
 /**
  * طريقة تحويل المجموعات لكورسات:
@@ -25,6 +68,11 @@ export interface ParsedGroup {
   /** نص الميعاد الخام (مثال: "4/5") للعرض */
   timeLabel: string;
   students: string[];
+  /**
+   * نفس الطلاب بالترتيب مع تليفون كل واحد من خليته — الهوية اسم+رقم،
+   * فالاسم لوحده مش كفاية لربط التسجيل (إخوة/أسماء مكررة بأرقام مختلفة).
+   */
+  studentRefs?: StudentMeta[];
 }
 
 /**
@@ -82,7 +130,7 @@ export interface SheetImportOptions {
   coursePrice: number;
   /** مدة الكورس بالشهور */
   durationMonths: number;
-  /** بداية أرقام التليفونات الـ placeholder (بيتضاف عليها 4 أرقام تسلسلية) */
+  /** @deprecated ما عادش بنخترع أرقام placeholder — الرقم الناقص بيبقى فاضي */
   phonePrefix: string;
   /** أكبر عدد طلاب في المجموعة */
   maxStudents: number;
@@ -94,9 +142,13 @@ export interface SheetImportOptions {
   useSubjectPrices?: boolean;
   /** أسعار مخصّصة للمواد (من الإعدادات) — الافتراضي من كاتالوج المواد */
   subjectPrices?: SubjectPrices | null;
+  /** منفّذ الاستيراد — إلزامي من الواجهة وبيتفحص على كل كيان */
+  actor?: ImportActor | null;
+  /** تأكيد صريح لإعادة تسجيل منسحب/منتهي (افتراضياً بيتمنع) */
+  confirmRevive?: boolean;
 }
 
-export interface SheetImportReport {
+export interface SheetImportReport extends ImportBatchInfo {
   teachersCreated: number;
   teachersExisting: number;
   coursesCreated: number;
@@ -112,8 +164,6 @@ export interface SheetImportReport {
   groupsWithoutSubject: string[];
   /** المواد اللي اتعملها كورسات + سعر كل واحدة */
   subjectsUsed: { id: SubjectId; name: string; price: number; groups: number }[];
-  /** أسماء في الشيت مطابقة لأكتر من طالب موجود → محتاجة مراجعة يدوية */
-  ambiguousStudents: string[];
   enrollmentsCreated: number;
   enrollmentsSkipped: number;
   errors: string[];
@@ -195,7 +245,7 @@ export interface TableImportOptions {
   subjectPrices?: SubjectPrices | null;
   /** سعر السجلات اللي مش معروفة مادتها ومفيهاش سعر */
   fallbackPrice: number;
-  /** بداية أرقام التليفونات الـ placeholder */
+  /** @deprecated ما عادش بنخترع أرقام placeholder — الرقم الناقص بيبقى فاضي */
   phonePrefix: string;
   /** أقصى عدد طلاب في المجموعة */
   maxStudents: number;
@@ -204,9 +254,13 @@ export interface TableImportOptions {
    * (بدل ما يغيّر سعر الكورس على الكل).
    */
   rowPriceAsOverride: boolean;
+  /** منفّذ الاستيراد — إلزامي من الواجهة وبيتفحص على كل كيان */
+  actor?: ImportActor | null;
+  /** تأكيد صريح لإعادة تسجيل منسحب/منتهي (افتراضياً بيتمنع) */
+  confirmRevive?: boolean;
 }
 
-export interface TableImportReport {
+export interface TableImportReport extends ImportBatchInfo {
   teachersCreated: number;
   teachersExisting: number;
   coursesCreated: number;

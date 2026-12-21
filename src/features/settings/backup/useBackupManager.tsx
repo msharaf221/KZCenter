@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { clearBackupHistory, getBackupConfig, getBackupHistory, getBackupPreferencesRevision, saveBackupPreferences, subscribeBackupPreferences } from '../../../data/backupPreferences';
+import { clearBackupHistory, clearRestorePendingSyncConfirmation, getBackupConfig, getBackupHistory, getBackupPreferencesRevision, getRestorePendingSyncConfirmation, saveBackupPreferences, subscribeBackupPreferences } from '../../../data/backupPreferences';
 import { backupPreferences, type BackupDestination } from '../../../domain/backup/settings';
 import { requireRule, userErrorMessage } from '../../../domain/errors';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
@@ -45,7 +45,7 @@ export function useBackupManager() {
       if (source === 'local') requireRule(window.electronAPI?.isElectron, 'هذه الميزة متاحة فقط في تطبيق سطح المكتب');
       const confirmed = await confirm({
         title: 'استعادة نسخة احتياطية',
-        message: 'هل أنت متأكد من الاستعادة؟ سيتم استبدال بيانات الجداول الموجودة في النسخة المختارة. يُنصح بحفظ نسخة من البيانات الحالية أولاً.',
+        message: 'هل أنت متأكد من الاستعادة؟ سيتم استبدال بيانات الجداول الموجودة في النسخة المختارة محلياً فقط، ولن يُنشر أي حذف إلى السحابة. الحسابات الحالية تبقى كما هي إن لم تحتوِ النسخة حسابات. يُنصح بحفظ نسخة من البيانات الحالية أولاً.',
         confirmLabel: 'نعم، استعادة', danger: true,
       });
       if (!confirmed) return;
@@ -61,8 +61,26 @@ export function useBackupManager() {
     input.click();
   }
   function handleSaveConfig() {
-    try { requirePermission(user, 'backup', 'edit'); saveBackupPreferences(preferences); notify.success('تم حفظ إعدادات النسخ الاحتياطي'); }
+    try {
+      requirePermission(user, 'backup', 'edit');
+      saveBackupPreferences(preferences);
+      // Saved preference and the running scheduler must agree immediately,
+      // not only after the next app restart.
+      if (preferences.enabled) startBackupScheduler(); else stopBackupScheduler();
+      notify.success('تم حفظ إعدادات النسخ الاحتياطي');
+    }
     catch (error) { notify.error(userErrorMessage(error, 'تعذّر حفظ إعدادات النسخ الاحتياطي')); }
+  }
+  async function handleAcknowledgeRestore() {
+    try {
+      requirePermission(user, 'backup', 'edit');
+      const confirmed = await confirm({
+        title: 'مراجعة الاستعادة',
+        message: 'الاستعادة طُبّقت محلياً ولم يُنشر حذفها إلى السحابة. التأكيد هنا يعني أنك راجعت البيانات المستعادة؛ لن تُرفع أو تُحذف أي بيانات سحابية تلقائياً بسبب هذا التأكيد.',
+        confirmLabel: 'راجعت البيانات',
+      });
+      if (confirmed) clearRestorePendingSyncConfirmation();
+    } catch (error) { notify.error(userErrorMessage(error)); }
   }
   function handleClearHistory() {
     try { requirePermission(user, 'backup', 'edit'); clearBackupHistory(); }
@@ -72,7 +90,9 @@ export function useBackupManager() {
     config, preferences, setPreferences, history, dataSize,
     isRunning: runtime.running || runtime.restoring || task.pending,
     schedulerActive: runtime.schedulerActive,
+    restorePendingSync: getRestorePendingSyncConfirmation(),
     confirmDialog, handleToggleScheduler, handleManualBackup, handleRestoreFromFile,
     handleRestoreFromLocal: () => requestRestore('local'), handleSaveConfig, handleClearHistory,
+    handleAcknowledgeRestore,
   };
 }

@@ -78,8 +78,8 @@ describe('student duplicate detection', () => {
   });
 
   it('normalizes phone separators and checks parent/student phones', () => {
-    const records = [payrollStudent({ phone: '00000000001', parentPhone: '' })];
-    expect(findStudentDuplicates({ name: 'Another test', parentPhone: '000-000-000-01' }, records)?.kind).toBe('phone');
+    const records = [payrollStudent({ phone: '01012345678', parentPhone: '' })];
+    expect(findStudentDuplicates({ name: 'Another test', parentPhone: '010-1234-5678' }, records)?.kind).toBe('phone');
   });
 
   it('does not flag the edited record or weak short-name/phone matches', () => {

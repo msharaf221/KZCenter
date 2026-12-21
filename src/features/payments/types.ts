@@ -10,6 +10,8 @@ export interface PaymentDraft {
   collectedBy: string;
   date: string;
   notes: string;
+  /** تأكيد صريح إن الزيادة عن المتبقي رصيد دائن مقصود */
+  allowCredit?: boolean;
 }
 
 export interface RefundDraft {
